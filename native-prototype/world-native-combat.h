@@ -24,9 +24,11 @@ struct SourceNativeCombat {
   //classes retain existing conservative planning until their D state is bound.
   sim.drive.plannerBlocksObstacle=[this](int group,const ContactObstacle& obstacle){
    if(previousPlanner&&!previousPlanner(group,obstacle))return false;
+   const size_t obstacleCount=sim.physics.world.obstacles.size();
    for(const auto& factory:sim.factories){if(factory.phase!=FactoryRuntime::Live)continue;int subobject=-1;
-    if(&obstacle==&sim.physics.world.obstacles[factory.obstacle])subobject=1;
-    else if(&obstacle==&sim.physics.world.obstacles[factory.outputObstacle])subobject=10;
+    // Bounds-check factory obstacle indices before dereferencing world.obstacles.
+    if(factory.obstacle>=0&&size_t(factory.obstacle)<obstacleCount&&&obstacle==&sim.physics.world.obstacles[size_t(factory.obstacle)])subobject=1;
+    else if(factory.outputObstacle>=0&&size_t(factory.outputObstacle)<obstacleCount&&&obstacle==&sim.physics.world.obstacles[size_t(factory.outputObstacle)])subobject=10;
     if(subobject<0)continue;const auto actor=sim.actorOwners.staticActor(factory.source,subobject);if(!sim.actors.valid(actor))return true;
     NativeNavigationActor native;native.nativeClass=sim.actors.slots[actor.slot].nativeClass;native.flags=obstacle.flags;if(native.nativeClass!=(subobject==1?13:16))return true;
     return native.blocksD(0); //Classes13/16 are false independently of owner.
@@ -82,7 +84,10 @@ struct SourceNativeCombat {
   const TankAttackRange range(entry.minimum/256,entry.maximum/256);
   TankOrderPhases::visit(modes.flags,[&](auto phase){
    if(phase==TankOrderPhases::AttackInitialize){const auto event=state.attack.initialize(modes.flags);if(event.snapshot)state.active=state.pending;if(event.cancelMovement)cancelMovement(group,state);if(event.resetTarget)resetTarget(group,state);return;}
-   if(phase==TankOrderPhases::AttackActive){TankExplicitAttack::Target facts;ContactVector at;targets.observe(state.active,facts,at);const auto origin=sim.physics.position(sim.level.components.stacks[group].front());const int distance=TankAttackRange::distanceSquared(int32_t(std::trunc((at.x-origin.x)*65536)),int32_t(std::trunc((at.z-origin.z)*65536)));const auto event=state.attack.advance(modes.flags,range,distance,facts);
+   if(phase==TankOrderPhases::AttackActive){TankExplicitAttack::Target facts;ContactVector at;
+    // Check targets.observe() return value so failed target observation cancels cleanly instead of computing against {0,0,0}.
+    if(!targets.observe(state.active,facts,at)){cancelMovement(group,state);resetTarget(group,state);return;}
+    const auto origin=sim.physics.position(sim.level.components.stacks[group].front());const int distance=TankAttackRange::distanceSquared(int32_t(std::trunc((at.x-origin.x)*65536)),int32_t(std::trunc((at.z-origin.z)*65536)));const auto event=state.attack.advance(modes.flags,range,distance,facts);
     if(event.cancelMovement)cancelMovement(group,state);if(event.resetTarget)resetTarget(group,state);
     if(event.requestRoute){const TankAttackRouteBounds bounds(range);state.goal={true,std::trunc(at.x),std::trunc(at.z),0,{true,bounds.minimumSquared,bounds.maximumSquared}};}return;}
    const auto event=modes.stepPhase(phase,(modes.flags&0x1000u)!=0);
@@ -91,6 +96,11 @@ struct SourceNativeCombat {
    if(event.startMovement)state.goal=state.move;
   });
   // Acquisition runs once after all mode handlers, even when several ran.
+  // RAII guard ensures controller callbacks never keep a dangling reference into `states` if an exception unwinds.
+  struct ControllerCallbackGuard {
+   decltype(controller)& c;
+   ~ControllerCallbackGuard(){c.reset={};c.alive={};c.assign={};}
+  } callbackGuard{controller};
   controller.reset=[this,group,&state](){sim.combat->cancel(group);state.identity={};state.current={};};
   controller.alive=[this,&state](AcquisitionTarget id){if(id!=state.identity){state.current=capture(id);state.identity=id;}TankExplicitAttack::Target facts;ContactVector at;return targets.observe(state.current,facts,at);};
   controller.assign=[](AcquisitionTarget){};
@@ -99,8 +109,6 @@ struct SourceNativeCombat {
   if(modes.flags&0x4000u){modes.flags=(modes.flags&~0x4000u)|0x8000u;sim.combat->cancel(group);state.current=state.active;state.identity={};controller.target={};state.automatic=false;}else if(modes.flags&0x20000000u)state.automatic=true;
   if(modes.flags&0x8000u)assign(group,state);
   advancePath(group,state);
-  // Callbacks must not retain references into a vector that later grows.
-  controller.reset={};controller.alive={};controller.assign={};
  }
 };
 

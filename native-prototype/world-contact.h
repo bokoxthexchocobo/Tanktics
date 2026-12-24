@@ -41,9 +41,21 @@ struct ContactWorld {
  int liquidRegionCount=0;std::vector<uint8_t> liquidRegions;
  int liquidRegion(double x,double z)const{return liquidRegions.empty()||!std::isfinite(x)||!std::isfinite(z)||x<0||z<0||x>=dimension||z>=dimension?-1:liquidRegions.at(cell(x,z))==255?-1:int(liquidRegions.at(cell(x,z)));}
  int dimension=0;std::vector<ContactCell> cells;std::vector<int> samples;std::vector<ContactPart> parts;std::vector<ContactObstacle> obstacles;std::array<int,14> surfaces{};std::array<int,188> slopes{};int slopeK=0;
- int cell(double x,double z)const{return std::clamp(int(x),0,dimension-1)*dimension+std::clamp(int(z),0,dimension-1);}
+ int cell(double x,double z)const{
+  // Guard against uninitialized/non-positive dimensions and non-finite coordinates before std::clamp.
+  if(dimension<=0)return 0;
+  const double safeX=std::isfinite(x)?x:0.0,safeZ=std::isfinite(z)?z:0.0;
+  return std::clamp(int(std::floor(safeX)),0,dimension-1)*dimension+std::clamp(int(std::floor(safeZ)),0,dimension-1);
+ }
  int sector(int x,int z)const{if(x==z)return x+z>30?1:3;if(x==31-z)return x<=z?2:0;return x>z?(x+z<31?0:1):(x+z<31?3:2);}
- int height(double x,double z)const{x=std::clamp(x,0.0,double(dimension)-0.0001);z=std::clamp(z,0.0,double(dimension)-0.0001);const auto& c=cells.at(cell(x,z));int fx=std::clamp(int((x-int(x))*32),0,31),fz=std::clamp(int((z-int(z))*32),0,31);return c.base*0x3144+samples.at(c.shape*1024+fx*32+fz);}
+ int height(double x,double z)const{
+  if(dimension<=0||cells.empty()||samples.empty())return 0;
+  const double sx=std::isfinite(x)?x:0.0,sz=std::isfinite(z)?z:0.0;
+  x=std::clamp(sx,0.0,double(dimension)-0.0001);z=std::clamp(sz,0.0,double(dimension)-0.0001);
+  const auto& c=cells.at(cell(x,z));
+  int fx=std::clamp(int((x-std::floor(x))*32),0,31),fz=std::clamp(int((z-std::floor(z))*32),0,31);
+  return c.base*0x3144+samples.at(c.shape*1024+fx*32+fz);
+ }
  int slope(double x,double z)const{int fx=std::clamp(int((x-std::floor(x))*32),0,31),fz=std::clamp(int((z-std::floor(z))*32),0,31);return slopes.at(cells.at(cell(x,z)).shape*4+sector(fx,fz));}
  int material(double x,double z)const{int fx=std::clamp(int((x-std::floor(x))*32),0,31),fz=std::clamp(int((z-std::floor(z))*32),0,31);return cells.at(cell(x,z)).material[sector(fx,fz)];}
 };
@@ -388,7 +400,10 @@ struct ContactPhysics {
   return {world.dimension/2.0,origin.y,world.dimension/2.0};
  }
  double canopyTop(int group)const{
-  double top=-1e9;for(const auto& tree:world.obstacles){if(tree.kind!=4)continue;for(int id:c.stacks[group]){
+  double top=-1e9;for(size_t i=0;i<world.obstacles.size();i++){const auto& tree=world.obstacles[i];
+   // Skip destroyed/retired tree obstacles consistently with treeContact() and sceneSweep().
+   if(tree.kind!=4||(i<obstacleAlive.size()&&!obstacleAlive[i]))continue;
+   for(int id:c.stacks[group]){
    auto b=box(id);double radius=std::sqrt(b.half.dot(b.half))+0.5,dx=b.center.x-tree.position[0]/65536.0,dz=b.center.z-tree.position[2]/65536.0;
    if(dx*dx+dz*dz<radius*radius&&std::abs(dx)<b.half.x+1&&std::abs(dz)<b.half.z+1)top=std::max(top,(tree.position[1]+tree.bounds[3])/65536.0);
   }}return top;

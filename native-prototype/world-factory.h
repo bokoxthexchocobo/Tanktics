@@ -16,8 +16,16 @@ struct FactoryHealth : CompoundHealth {
 //43bd70/491a30: carried-object zone pulse is separate from hover/selection markers.
 struct FactoryZoneHighlight {
  std::array<uint8_t,2> remaining{};std::array<int,2> shade{};
- static int extent(const std::array<int,6>& bounds){int value=0;for(int n:bounds)value=std::max(value,int(std::abs(int64_t(n))));return value;}
- static int zone(ContactVector delta,int held,int intake,int base){auto square=[](double n){const float fixed=float(n*65536.0);return int64_t(std::nearbyint(float(fixed*fixed)*1.5258789e-5f));};const int64_t distance=square(delta.x)+square(delta.z);if(distance<square((int64_t(intake)+held)/65536.0))return 0;if(distance<square((int64_t(base)-held)/65536.0))return 1;return -1;}
+ static int extent(const std::array<int,6>& bounds){int value=0;for(int n:bounds){const int64_t mag=std::abs(int64_t(n));value=std::max(value,int(std::min<int64_t>(mag,(std::numeric_limits<int>::max)())));}return value;}
+ static int zone(ContactVector delta,int held,int intake,int base){
+  if(!std::isfinite(delta.x)||!std::isfinite(delta.z)||std::abs(delta.x)>32768.0||std::abs(delta.z)>32768.0)return -1;
+  auto square=[](double n){const float fixed=float(n*65536.0);return int64_t(std::nearbyint(float(fixed*fixed)*1.5258789e-5f));};
+  const int64_t distance=square(delta.x)+square(delta.z);
+  if(int64_t(intake)+held>0&&distance<square((int64_t(intake)+held)/65536.0))return 0;
+  // Guard negative (base - held) so squaring a negative radius never produces a false positive zone 1.
+  if(int64_t(base)-held>0&&distance<square((int64_t(base)-held)/65536.0))return 1;
+  return -1;
+ }
  void step(int zone,int phase,const std::array<int,5120>& sine){const int pulse=std::abs(int(std::nearbyint(float(sine[phase&4095])*6.0f))/65536);for(int i=0;i<2;i++)if(remaining[i]){shade[i]=pulse;if(remaining[i]!=128&&!--remaining[i])shade[i]=0;}if(zone>=0&&zone<2)remaining[zone]=2;}
  //16:0 row24 is RGB identity for the raw-texture source raster; bank6 damage uses a different origin.
  int row(int child)const{return remaining[child]?1+std::clamp(24+shade[child],0,31):0;}
@@ -72,7 +80,7 @@ struct TankTemplateCatalog {
  struct Template {int offset=0;std::vector<std::array<uint8_t,2>> parts;};
  int level=-1,dimension=0;uint8_t owners=0;std::vector<Template> templates;std::vector<FactoryOutput> components;
  int component(int kind,int variant)const{for(size_t i=0;i<components.size();i++)if(components[i].kind==kind&&components[i].variant==variant)return int(i);return -1;}
- bool resolve(int type,int owner,std::vector<int>& out)const{type=uint8_t(type);owner=uint8_t(owner);if(type>=int(templates.size())||owner>=4||!(owners&(1u<<owner)))return false;std::vector<int> next;for(const auto& part:templates[type].parts){const int index=component(part[0],part[0]==3?owner:part[1]);if(index<0)return false;next.push_back(index);}out=std::move(next);return true;}
+ bool resolve(int type,int owner,std::vector<int>& out)const{if(type<0||type>=int(templates.size())||owner<0||owner>=4||!(owners&(1u<<owner)))return false;std::vector<int> next;for(const auto& part:templates[type].parts){const int index=component(part[0],part[0]==3?owner:part[1]);if(index<0)return false;next.push_back(index);}out=std::move(next);return true;}
 };
 TankTemplateCatalog decodeTankTemplates(const std::vector<uint8_t>& bytes,const std::vector<uint8_t>& components,int level,int dimension){
  if(bytes.size()<32||std::memcmp(bytes.data(),"TNTT",4)||le32(bytes.data()+4)!=1||le32(bytes.data()+8)!=uint32_t(level)||le32(bytes.data()+12)!=uint32_t(dimension)||le32(bytes.data()+16)>64||!le32(bytes.data()+24)||(le32(bytes.data()+24)&~15u)||le32(bytes.data()+28)!=bytes.size())throw std::runtime_error("Invalid native tank template catalog");
@@ -102,7 +110,7 @@ struct FactoryProduction {
  std::vector<FactoryOrder> preview()const{std::vector<FactoryOrder> out;size_t next=cursor;for(int i=0;i<10&&next<orders.size();i++){out.push_back(orders[next++]);if(next==orders.size()&&(flags&1))next=0;}return out;}
  // 43bfb0/43c010: resource pause preserves partial progress. Exactly400 is
  // not completion; one output per tick, residual progress and queue repeat.
- bool step(FactoryOrder& output){bool produced=false;if(pending()){if(uint16_t(stock)<=1)meter=0;else{progress=uint16_t(progress+speed+1);if(progress<400)meter=progress;if(progress>400){stock=healthShort(stock-2);output=orders[cursor++];progress=uint16_t(progress-400);if(cursor>=orders.size()&&(flags&1))cursor=0;produced=true;}}}stepSpeed();return produced;}
+ bool step(FactoryOrder& output){bool produced=false;if(pending()){if(stock<=1)meter=0;else{progress=uint16_t(progress+speed+1);if(progress<400)meter=progress;if(progress>400){stock=healthShort(stock-2);output=orders[cursor++];progress=uint16_t(progress-400);if(cursor>=orders.size()&&(flags&1))cursor=0;produced=true;}}}stepSpeed();return produced;}
 };
 //489130/4890f0: cargo is distinct from the tank's component stack.
 struct TankCargoMember {int identity=-1,type=-1;std::array<int,6> bounds{};ContactVector local{};};

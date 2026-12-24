@@ -15,7 +15,14 @@ struct WorldActorLedger {
  std::array<Handle,96> nativeTanks{};int nativeTankCursor=0,nativeTankCount=0;
  std::function<void(Handle)> nativeTankRetiring;
  WorldActorLedger(){reset();}
- void reset(){if(nativeTankRetiring)for(const auto h:nativeTanks)if(nativeTankIndex(h)>=0)nativeTankRetiring(h);nativeTanks.fill(Handle{});nativeTankCursor=nativeTankCount=0;count=0;freeHead=0;kindCounts.fill(0);for(int i=0;i<Capacity;i++){slots[i].live=false;++slots[i].generation;slots[i].provenance={};slots[i].nativeClass=slots[i].nativeTankIndex=-1;slots[i].nativeSpatialFlags=0;slots[i].nativeTankPoseCommitted=false;next[i]=i+1<Capacity?i+1:Missing;}}
+ void reset(){
+  // Snapshot retiring handles before clearing state so re-entrant callbacks cannot double-retire or corrupt counts.
+  std::array<Handle,96> retiring{};int retiringCount=0;
+  if(nativeTankRetiring)for(const auto h:nativeTanks)if(nativeTankIndex(h)>=0)retiring[retiringCount++]=h;
+  nativeTanks.fill(Handle{});nativeTankCursor=nativeTankCount=0;count=0;freeHead=0;kindCounts.fill(0);
+  for(int i=0;i<Capacity;i++){slots[i].live=false;++slots[i].generation;slots[i].provenance={};slots[i].nativeClass=slots[i].nativeTankIndex=-1;slots[i].nativeSpatialFlags=0;slots[i].nativeTankPoseCommitted=false;next[i]=i+1<Capacity?i+1:Missing;}
+  for(int i=0;i<retiringCount;i++)nativeTankRetiring(retiring[i]);
+ }
  int available()const{return Capacity-count;}
  int countKind(int kind)const{return kind>=0&&kind<int(kindCounts.size())?kindCounts[kind]:0;}
  bool valid(Handle h)const{return h.slot>=0&&h.slot<Capacity&&slots[h.slot].live&&slots[h.slot].generation==h.generation;}
@@ -40,7 +47,8 @@ struct WorldActorLedger {
  bool rotateStartupFree(int expected){if(freeHead!=expected||expected<0||expected>=Capacity||slots[expected].live||next[expected]==Missing||slots[511].live||next[511]!=Missing)return false;freeHead=next[expected];next[511]=expected;next[expected]=Missing;return true;}
  //Replay validation must not invoke the live scene callback copied into its
  //candidate. Retire old reservations only after every event has validated.
- void initialize(const std::vector<ActorStartupEvent>& events){WorldActorLedger candidate=*this;candidate.nativeTankRetiring={};candidate.reset();for(const auto& e:events){if(e.provenance.kind==ActorProvenance::RotateFree){if(!candidate.rotateStartupFree(e.slot))throw std::runtime_error("Invalid startup free-list rotation");}else if(candidate.allocate(e.provenance).slot!=e.slot)throw std::runtime_error("Mixed original actor allocation order");}if(nativeTankRetiring)for(const auto h:nativeTanks)if(nativeTankIndex(h)>=0)nativeTankRetiring(h);candidate.nativeTankRetiring=nativeTankRetiring;*this=std::move(candidate);}
+ void initialize(const std::vector<ActorStartupEvent>& events){WorldActorLedger candidate;for(const auto& e:events){if(e.provenance.kind==ActorProvenance::RotateFree){if(!candidate.rotateStartupFree(e.slot))throw std::runtime_error("Invalid startup free-list rotation");}else if(candidate.allocate(e.provenance).slot!=e.slot)throw std::runtime_error("Mixed original actor allocation order");}// Copy live retiring handles before moving candidate over *this.
+  if(nativeTankRetiring)for(const auto h:nativeTanks)if(nativeTankIndex(h)>=0)nativeTankRetiring(h);candidate.nativeTankRetiring=nativeTankRetiring;*this=std::move(candidate);}
  //491680 reads the current table in ascending slot order. Newly allocated
  // higher slots update this pass; reused lower slots wait for the next pass.
  template<class Callback> void visit(Callback callback){for(int i=0;i<Capacity;i++)if(slots[i].live)callback(handle(i),slots[i].provenance);}

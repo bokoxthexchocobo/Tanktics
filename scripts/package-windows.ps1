@@ -9,7 +9,6 @@ param(
  [Parameter(Mandatory=$true)][string]$Output
 )
 $ErrorActionPreference='Stop'
-$Project=Split-Path -Parent $PSScriptRoot
 $Output=[IO.Path]::GetFullPath($Output)
 if(Test-Path -LiteralPath $Output){throw 'Choose a new, empty package output folder.'}
 $Runtime=(Resolve-Path -LiteralPath $Runtime).Path
@@ -26,7 +25,8 @@ foreach($File in $Index.files){
  $Relative=$File.path.Replace('/',[IO.Path]::DirectorySeparatorChar)
  if($Relative -match '(^|[\\/])\.\.([\\/]|$)|(^|[\\/])(saves|play-logs|crash-reports)([\\/]|$)' -or [IO.Path]::IsPathRooted($Relative)){throw 'Unsafe runtime manifest path'}
  $Source=Join-Path $Runtime $Relative
- if((Get-Item -LiteralPath $Source).Length -ne $File.bytes -or (Get-FileHash -LiteralPath $Source).Hash.ToLowerInvariant() -ne $File.sha256){throw "Runtime mismatch: $Relative"}
+ # Normalize both sides to lowercase for case-insensitive hex hash comparison.
+ if((Get-Item -LiteralPath $Source).Length -ne $File.bytes -or (Get-FileHash -LiteralPath $Source).Hash.ToLowerInvariant() -ne $File.sha256.ToLowerInvariant()){throw "Runtime mismatch: $Relative"}
  $Destination=Join-Path $Full $Relative
  New-Item -ItemType Directory -Path (Split-Path -Parent $Destination) -Force | Out-Null
  Copy-Item -LiteralPath $Source -Destination $Destination
@@ -42,10 +42,24 @@ if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed'}
 [IO.File]::WriteAllText((Join-Path $Update 'UPDATE.txt'),"Updating Tanktics for Windows`r`n`r`nClose Tanktics and back up your existing installation first.`r`nExtract this ZIP into that installation's native-prototype/bin folder and replace matching files.`r`nKeep your existing game data and launch with your usual shortcut.`r`nThis update does not include or replace your saves or settings.`r`nNew players should download the full Tanktics-Windows.zip instead.`r`n")
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Write-Package([string]$Folder,[string[]]$Names,[string]$File){
- $Zip=[IO.Compression.ZipFile]::Open($File,[IO.Compression.ZipArchiveMode]::Create)
- try{foreach($Name in ($Names | Sort-Object -Unique)){
-  [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($Zip,(Join-Path $Folder $Name),$Name.Replace('\','/'),[IO.Compression.CompressionLevel]::Optimal) | Out-Null
- }}finally{$Zip.Dispose()}
+ # Use a case-sensitive HashSet so entries differing only by case are never silently dropped,
+ # and write to a staging path first so a mid-archive failure never leaves a partial ZIP behind.
+ $TempFile="$File.tmp"
+ if(Test-Path -LiteralPath $TempFile){Remove-Item -LiteralPath $TempFile -Force}
+ $Seen=New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+ $UniqueNames=$Names | Where-Object { $Seen.Add($_) } | Sort-Object -CaseSensitive
+ $Zip=[IO.Compression.ZipFile]::Open($TempFile,[IO.Compression.ZipArchiveMode]::Create)
+ $Completed=$false
+ try{
+  foreach($Name in $UniqueNames){
+   [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($Zip,(Join-Path $Folder $Name),$Name.Replace('\','/'),[IO.Compression.CompressionLevel]::Optimal) | Out-Null
+  }
+  $Completed=$true
+ }finally{
+  $Zip.Dispose()
+  if(-not $Completed -and (Test-Path -LiteralPath $TempFile)){Remove-Item -LiteralPath $TempFile -Force}
+ }
+ Move-Item -LiteralPath $TempFile -Destination $File -Force
 }
 $BinaryFiles=@('tanktics-menu.exe','SDL3.dll','libc++.dll','libunwind.dll','SDL3-LICENSE.txt','LLVM-MinGW-LICENSE.txt')
 $FullFiles=@($Index.files.path)+@('game/data/hstable','Tanktics.exe','START-HERE.txt')+@($BinaryFiles | ForEach-Object {'native-prototype/bin/'+$_})

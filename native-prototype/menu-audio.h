@@ -7,6 +7,7 @@
 #include <iostream>
 #include <vector>
 #include <cstdint>
+#include <limits>
 
 // 0x4061f0: first 50 hover requests use 3, then rand()%75 can pick 4..6.
 struct MenuSoundPolicy {
@@ -24,10 +25,21 @@ class MenuAudio {
 public:
  MenuAudio()=default;MenuAudio(const MenuAudio&)=delete;MenuAudio&operator=(const MenuAudio&)=delete;
  ~MenuAudio(){close();}
- static bool load(const std::filesystem::path&p,SDL_AudioSpec&spec,std::vector<Uint8>&bytes){Uint8*buf=nullptr;Uint32 n=0;if(!SDL_LoadWAV(p.string().c_str(),&spec,&buf,&n))return false;bool ok=spec.format==SDL_AUDIO_S16LE&&spec.channels==1&&spec.freq>=4000&&spec.freq<=48000&&n>0&&n%2==0;if(ok)bytes.assign(buf,buf+n);SDL_free(buf);return ok;}
+ static bool load(const std::filesystem::path&p,SDL_AudioSpec&spec,std::vector<Uint8>&bytes){
+  // Convert path to UTF-8 explicitly so non-ASCII Windows paths work with SDL_LoadWAV.
+  const std::string utf8=p.u8string();
+  Uint8*buf=nullptr;Uint32 n=0;
+  if(!SDL_LoadWAV(utf8.c_str(),&spec,&buf,&n))return false;
+  bool ok=spec.format==SDL_AUDIO_S16LE&&spec.channels==1&&spec.freq>=4000&&spec.freq<=48000&&n>0&&n%2==0;
+  if(ok)bytes.assign(buf,buf+n);
+  SDL_free(buf);
+  return ok;
+ }
  bool open(const std::filesystem::path&p){close();seed=uint32_t(SDL_GetTicks());policy={};for(int i=0;i<7;i++){clips[i]={};if(!load(p/("menu_"+std::to_string(i)+".wav"),clips[i].spec,clips[i].bytes))std::cerr<<"Audio unavailable: menu_"<<i<<".wav: "<<SDL_GetError()<<'\n';}
   if(!SDL_InitSubSystem(SDL_INIT_AUDIO)){std::cerr<<"Audio disabled: "<<SDL_GetError()<<'\n';return false;}
-  audioInitialized=true;SDL_AudioSpec spec{SDL_AUDIO_S16LE,1,22050};stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,nullptr,nullptr);if(!stream){std::cerr<<"Audio disabled: "<<SDL_GetError()<<'\n';return false;}
+  audioInitialized=true;SDL_AudioSpec spec{SDL_AUDIO_S16LE,1,22050};stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,nullptr,nullptr);
+  // Clean up SDL_INIT_AUDIO on stream creation failure to avoid leaking global subsystem state.
+  if(!stream){std::cerr<<"Audio disabled: "<<SDL_GetError()<<'\n';close();return false;}
   // Sample volume 100/127; original tank.ini FXVOL=75 -> master floor(75*127/100)=95.
   if(!setVolume(fxVolume)||!SDL_ResumeAudioStreamDevice(stream)){std::cerr<<"Audio disabled: "<<SDL_GetError()<<'\n';close();return false;}return true;
  }
@@ -38,10 +50,15 @@ public:
  void close(){if(stream)SDL_DestroyAudioStream(stream);stream=nullptr;ends=0;if(audioInitialized)SDL_QuitSubSystem(SDL_INIT_AUDIO);audioInitialized=false;}
  bool ready()const{return stream!=nullptr;}
  bool loaded(int id)const{return id>=0&&id<7&&!clips[id].bytes.empty();}
- bool busy()const{return stream&&SDL_GetTicks()<ends;}
+ bool busy()const{return stream&&(SDL_GetTicks()<ends||SDL_GetAudioStreamQueued(stream)>0||SDL_GetAudioStreamAvailable(stream)>0);}
  int queued()const{return stream?SDL_GetAudioStreamQueued(stream):0;}
  int available()const{return stream?SDL_GetAudioStreamAvailable(stream):0;}
- bool playClip(int id){if(!stream||!loaded(id))return false;auto&c=clips[id];
+ bool playClip(int id){
+  if(!stream||!loaded(id))return false;
+  auto&c=clips[id];
+  if(c.bytes.size()>size_t((std::numeric_limits<int>::max)()))return false;
+  // Clear `ends` before mutating the stream so any mid-call failure cannot leave `busy()` stale.
+  ends=0;
   if(!SDL_ClearAudioStream(stream)||!SDL_SetAudioStreamFormat(stream,&c.spec,nullptr)||!SDL_PutAudioStreamData(stream,c.bytes.data(),int(c.bytes.size()))||!SDL_FlushAudioStream(stream)){std::cerr<<"Audio playback failed: "<<SDL_GetError()<<'\n';return false;}
   ends=SDL_GetTicks()+Uint64(c.bytes.size())*1000/(2*c.spec.freq);return true;
  }

@@ -40,7 +40,17 @@ struct Menu {
  void setupProgression(){if(screen==1){for(auto&w:widgets)if(w.d.type==13){int era=w.d.id==10?5:w.d.id==15?4:w.d.id-11;w.enabled=campaignEnabled(era);w.normalFrame=w.frame=w.enabled?0:3;}}
   int era=campaignForScreen(screen);if(era>=0){selectedCampaign=era;int first=screen==2?21:screen==24?315:41+(screen-3)*10;for(auto&w:widgets)if(w.d.type==12){int level=w.d.id-first;w.enabled=era>=4||unsigned(level)<=progress[era];bool complete=era>=4?(progress[era]&(1u<<(level*4)))!=0:unsigned(level)<progress[era];w.normalFrame=w.frame=!w.enabled?3:complete?0:4;}}}
 
- static std::vector<unsigned char> read(const fs::path&p,size_t n){std::ifstream f(p,std::ios::binary);std::vector<unsigned char>b((std::istreambuf_iterator<char>(f)),{});if(b.size()!=n)throw std::runtime_error("Invalid asset: "+p.string());return b;}
+ static std::vector<unsigned char> read(const fs::path&p,size_t n){
+  // Sized binary read avoids byte-by-byte istreambuf_iterator overhead and reallocations.
+  std::ifstream f(p,std::ios::binary|std::ios::ate);
+  if(!f)throw std::runtime_error("Invalid asset: "+p.string());
+  const std::streampos endPos=f.tellg();
+  if(endPos<0||size_t(endPos)!=n)throw std::runtime_error("Invalid asset: "+p.string());
+  std::vector<unsigned char>b(n);
+  f.seekg(0,std::ios::beg);
+  if(n>0&&!f.read(reinterpret_cast<char*>(b.data()),std::streamsize(n)))throw std::runtime_error("Invalid asset: "+p.string());
+  return b;
+ }
  std::array<MenuGlyph,256> helpGlyphs{};std::vector<unsigned char> helpPixels;int helpLineHeight=0;
  int helpWidth(const std::string& text)const{int width=0;for(unsigned char c:text)width+=helpGlyphs[c].width;return width;}
  void drawHelp(std::vector<unsigned char>& target,const Def& strip)const{int left=strip.x+(strip.w>>1)-(helpWidth(help)>>1);const int top=strip.y+(strip.h>>1)-(helpLineHeight>>1);for(unsigned char c:help){const auto& glyph=helpGlyphs[c];for(int y=0;y<glyph.height;y++)for(int x=0;x<glyph.width;x++){const int dx=left+x,dy=top+y;const auto color=helpPixels[glyph.offset+size_t(y)*glyph.width+x];if(color&&dx>=std::max(0,strip.x)&&dx<std::min(640,strip.x+strip.w)&&dy>=std::max(0,strip.y)&&dy<std::min(480,strip.y+strip.h))target[size_t(dy)*640+dx]=color;}left+=glyph.width;}}
@@ -52,7 +62,7 @@ struct Menu {
  //4122c0 wraps at the current type16 widget frame count (10 or20).
  void advanceEmblem(){for(const auto& w:widgets)if(w.d.type==16){emblem=(emblem+1)%int(w.frames.size());return;}}
  int hit(float x,float y)const{auto contains=[&](size_t i){auto d=widgets[i].d;return x>=d.x&&x<=d.x+d.w&&y>=d.y&&y<=d.y+d.h;};if(screen==11){for(size_t i=0;i<widgets.size();i++)if(widgets[i].d.type!=7&&contains(i))return int(i);for(size_t i=0;i<widgets.size();i++)if(widgets[i].d.type==7&&contains(i))return int(i);}else for(size_t i=0;i<widgets.size();i++)if(contains(i))return int(i);return -1;}
- bool clickable(int i)const{return i>=0&&widgets[i].enabled&&widgets[i].d.id!=332&&widgets[i].d.type!=16&&widgets[i].d.type!=8;}
+ bool clickable(int i)const{return i>=0&&size_t(i)<widgets.size()&&widgets[i].enabled&&widgets[i].d.id!=332&&widgets[i].d.type!=16&&widgets[i].d.type!=8;}
  void updateHelp(){if(confirm)return;if(hover<0)return;auto&w=widgets[hover];int id=w.d.id;if(id==332)id=screen==0?323:screen==1?324:screen==2?325:screen==3?326:screen==4?327:screen==5?328:screen==6?329:screen==21?334:311;help=screen==11?soundText(id):screen==0?originalText(id==3&&tough?350:id):campaignCreditsText(id);}
  void motion(float x,float y){mx=int(x);my=int(y);if(dragKnob>=0)return;int next=hit(x,y);if(next!=hover){if(!confirm&&clickable(next)&&sound)sound(3);if(clickable(hover)){auto&w=widgets[hover];w.frame=w.d.type==1?(tough?2:0):w.normalFrame;w.opaque=w.d.type!=4&&w.d.type!=7;}hover=next;hoverOverlay=true;updateHelp();}}
  void action(int id){notice.clear();if(screen==11){if(id==109)loadScreen(0);return;}
@@ -65,10 +75,24 @@ struct Menu {
  void adjustArrow(int knob,int dir){auto&w=widget(knob);w.d.x=std::clamp(w.d.x+dir*4,186,394);int v=(w.d.x-186+(dir>0?58:0))*100/266;applyVolume(knob,v,true);}
  void heldTick(){if(screen!=11||!left||dragKnob<0)return;int id=dragKnob;auto&w=widget(id);int x=std::clamp(mx-29,186,394);if(x!=w.d.x){w.d.x=x;applyVolume(id,(x-186)*100/208,false);}}
  void loadSettings(const fs::path&p){std::ifstream f(p);std::string line;while(std::getline(f,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line=="WIDE1610=0")wide1610=false;else if(line=="WIDE1610=1")wide1610=true;if(line=="FULLSCREEN=0")fullscreen=false;else if(line=="FULLSCREEN=1")fullscreen=true;if(line=="WIDESCREEN=0")widescreen=false;else if(line=="WIDESCREEN=1")widescreen=true;if(line=="SMOOTHMOTION=0")smoothMotion=false;else if(line=="SMOOTHMOTION=1")smoothMotion=true;for(auto key:{"FXVOL=","AUDIOVOL="})if(line.rfind(key,0)==0){auto value=line.substr(std::char_traits<char>::length(key));try{size_t used=0;int n=std::stoi(value,&used);if(used==value.size()&&n>=0&&n<=100){if(key[0]=='F')fxVolume=n;else musicVolume=n;}}catch(...) {}}}if(widescreen)wide1610=true;}
- void saveSettings(const fs::path&p)const{std::ofstream f(p);if(!f)throw std::runtime_error("Cannot save prototype settings");f<<"[SOUND]\nFXVOL="<<fxVolume<<"\nAUDIOVOL="<<musicVolume<<"\n[DISPLAY]\nSMOOTHMOTION="<<(smoothMotion?1:0)<<"\nWIDESCREEN="<<(widescreen?1:0)<<"\nFULLSCREEN="<<(fullscreen?1:0)<<"\nWIDE1610="<<(wide1610?1:0)<<"\n";if(!f)throw std::runtime_error("Cannot write prototype settings");}
+ void saveSettings(const fs::path&p)const{
+  // Write to a temporary sibling file and atomically replace to prevent truncated settings on crash.
+  const fs::path tmp=p.string()+".tmp";
+  {
+   std::ofstream f(tmp,std::ios::trunc);
+   if(!f)throw std::runtime_error("Cannot save prototype settings");
+   f<<"[SOUND]\nFXVOL="<<fxVolume<<"\nAUDIOVOL="<<musicVolume<<"\n[DISPLAY]\nSMOOTHMOTION="<<(smoothMotion?1:0)<<"\nWIDESCREEN="<<(widescreen?1:0)<<"\nFULLSCREEN="<<(fullscreen?1:0)<<"\nWIDE1610="<<(wide1610?1:0)<<"\n";
+   f.flush();
+   if(!f)throw std::runtime_error("Cannot write prototype settings");
+  }
+  std::error_code ec;
+  fs::rename(tmp,p,ec);
+  if(ec){fs::remove(p,ec);ec.clear();fs::rename(tmp,p,ec);if(ec)throw std::runtime_error("Cannot commit prototype settings: "+ec.message());}
+ }
  void answer(bool yes){if(!confirm)return;confirm=false;if(yes)quit=true;else{help=originalText(5);notice.clear();}}
  static void blit(std::vector<unsigned char>&dst,const std::vector<unsigned char>&src,int x,int y,int w,int h,bool opaque){for(int yy=0;yy<h;yy++)for(int xx=0;xx<w;xx++){int dx=x+xx,dy=y+yy;auto v=src[yy*w+xx];if(dx>=0&&dx<640&&dy>=0&&dy<480&&(opaque||v))dst[dy*640+dx]=v;}}
- std::vector<unsigned char> compose(bool withCursor=false)const{auto b=base;for(auto&w:widgets){int frame=w.d.type==16?emblem:w.frame;blit(b,w.frames[frame],w.d.x,w.d.y,w.d.w,w.d.h,w.opaque||(w.d.type==16&&emblem!=0));if(&w== (hover>=0?&widgets[hover]:nullptr)&&clickable(hover)&&w.d.type!=7&&hoverOverlay)blit(b,w.frames[1],w.d.x,w.d.y,w.d.w,w.d.h,false);}for(const auto& w:widgets)if(w.d.id==332)drawHelp(b,w.d);if(withCursor)blit(b,cursors[cursor],std::clamp(mx,0,604),std::clamp(my,0,444),36,36,false);return b;}
+ mutable std::vector<unsigned char> composeScratch;
+ const std::vector<unsigned char>& compose(bool withCursor=false)const{composeScratch=base;auto& b=composeScratch;for(auto&w:widgets){int frame=w.d.type==16?emblem:w.frame;blit(b,w.frames[frame],w.d.x,w.d.y,w.d.w,w.d.h,w.opaque||(w.d.type==16&&emblem!=0));if(&w== (hover>=0&&size_t(hover)<widgets.size()?&widgets[hover]:nullptr)&&clickable(hover)&&w.d.type!=7&&hoverOverlay)blit(b,w.frames[1],w.d.x,w.d.y,w.d.w,w.d.h,false);}for(const auto& w:widgets)if(w.d.id==332)drawHelp(b,w.d);if(withCursor)blit(b,cursors[cursor],std::clamp(mx,0,604),std::clamp(my,0,444),36,36,false);return b;}
 };
 void require(bool ok,const char*message){if(!ok)throw std::runtime_error(message);}
 int selftest(Menu&m){int checks=0;auto check=[&](bool b){require(b,"self-test failure");checks++;};
@@ -193,7 +217,9 @@ struct RuntimeLog {
 };
 static void SDLCALL runtimeSDLLog(void*,int,SDL_LogPriority,const char*message){std::cerr<<message<<'\n';}
 int main(int argc,char**argv){RuntimeLog log;bool interactive=true;for(int i=1;i<argc;i++){std::string arg=argv[i];if(arg=="--level-loading-test"||arg=="--world-self-test"||arg=="--world-seeking-test"||arg=="--world-tree-combat-test"||arg=="--training-integration-test"||arg=="--menus-test"||arg=="--verify-menus"||arg=="--verify"||arg=="--verify-sound"||arg=="--self-test"||arg=="--sound-options-test"||arg=="--audio-test")interactive=false;}try{
-  fs::path home=fs::absolute(argv[0]).parent_path().parent_path(),captures=home/"screenshots";std::string previewLevel;int smoothMotion=-1;for(int i=1;i<argc;i++){if(std::string(argv[i])=="--smooth-motion")smoothMotion=1;if(std::string(argv[i])=="--no-smooth-motion")smoothMotion=0;}bool levelTest=false,previewRequested=false;bool verify=false,test=false,verifySound=false,verifyMenus=false,integrationTest=false,flamethrowerDemo=false;if(interactive){log.open(home/"tanktics.log");SDL_SetLogOutputFunction(runtimeSDLLog,nullptr);}for(int i=1;i<argc;i++){if(std::string(argv[i])=="--level-preview"){require(i+1<argc,"Expected original level selector");previewLevel=argv[++i];require(previewLevel=="L:0"||previewLevel=="L:24","Unsupported level preview");previewRequested=true;}if(std::string(argv[i])=="--level-loading-test")levelTest=true;if(std::string(argv[i])=="--world-self-test")return trainingSceneSelfTest();if(std::string(argv[i])=="--world-seeking-test")return trainingSceneSelfTest(true);if(std::string(argv[i])=="--world-tree-combat-test")return trainingSceneCombatTest();if(std::string(argv[i])=="--training-integration-test")integrationTest=true;if(std::string(argv[i])=="--flamethrower-demo")flamethrowerDemo=true;if(std::string(argv[i])=="--menus-test")return campaignCreditsTests(home);if(std::string(argv[i])=="--verify-menus")verifyMenus=true;if(std::string(argv[i])=="--verify")verify=true;if(std::string(argv[i])=="--verify-sound")verifySound=true;if(std::string(argv[i])=="--self-test")test=true;if(std::string(argv[i])=="--sound-options-test")return soundOptionsTests(home);if(std::string(argv[i])=="--audio-test")return audioTests(home);if(std::string(argv[i])=="--capture-dir"&&i+1<argc)captures=argv[++i];}
+  const char* baseDir=SDL_GetBasePath();
+  fs::path home=(argc>0&&argv[0]&&argv[0][0])?fs::absolute(argv[0]).parent_path().parent_path():(baseDir?fs::path(baseDir).parent_path():fs::current_path());
+  fs::path captures=home/"screenshots";std::string previewLevel;int smoothMotion=-1;for(int i=1;i<argc;i++){if(std::string(argv[i])=="--smooth-motion")smoothMotion=1;if(std::string(argv[i])=="--no-smooth-motion")smoothMotion=0;}bool levelTest=false,previewRequested=false;bool verify=false,test=false,verifySound=false,verifyMenus=false,integrationTest=false,flamethrowerDemo=false;if(interactive){log.open(home/"tanktics.log");SDL_SetLogOutputFunction(runtimeSDLLog,nullptr);}for(int i=1;i<argc;i++){if(std::string(argv[i])=="--level-preview"){require(i+1<argc,"Expected original level selector");previewLevel=argv[++i];require(previewLevel=="L:0"||previewLevel=="L:24","Unsupported level preview");previewRequested=true;}if(std::string(argv[i])=="--level-loading-test")levelTest=true;if(std::string(argv[i])=="--world-self-test")return trainingSceneSelfTest();if(std::string(argv[i])=="--world-seeking-test")return trainingSceneSelfTest(true);if(std::string(argv[i])=="--world-tree-combat-test")return trainingSceneCombatTest();if(std::string(argv[i])=="--training-integration-test")integrationTest=true;if(std::string(argv[i])=="--flamethrower-demo")flamethrowerDemo=true;if(std::string(argv[i])=="--menus-test")return campaignCreditsTests(home);if(std::string(argv[i])=="--verify-menus")verifyMenus=true;if(std::string(argv[i])=="--verify")verify=true;if(std::string(argv[i])=="--verify-sound")verifySound=true;if(std::string(argv[i])=="--self-test")test=true;if(std::string(argv[i])=="--sound-options-test")return soundOptionsTests(home);if(std::string(argv[i])=="--audio-test")return audioTests(home);if(std::string(argv[i])=="--capture-dir"&&i+1<argc)captures=argv[++i];}
  Menu menu(home/"assets");if(test){selftest(menu);return soundEventTests(home/"assets");}if(interactive)menu.loadSettings(home/"native-settings.ini");if(smoothMotion>=0)menu.smoothMotion=bool(smoothMotion);
  require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());SDL_Window*window=nullptr;SDL_Renderer*renderer=nullptr;
  MenuAudio audio;audio.open(home/"assets/audio");audio.setVolume(menu.fxVolume);menu.sound=[&audio](int id){audio.event(id);};menu.volumeChanged=[&audio](int value){audio.setVolume(value);};
@@ -217,12 +243,19 @@ int main(int argc,char**argv){RuntimeLog log;bool interactive=true;for(int i=1;i
  if(verify){menu.emblem=0;menu.cursor=0;if(verifyStep==0)menu.motion(320,240);if(verifyStep==1)menu.motion(60,150);if(verifyStep==2)menu.button(true);if(verifyStep==3){menu.motion(0,0);menu.button(false);menu.motion(400,150);menu.button(true);menu.button(false);}if(verifyStep==4){menu.motion(260,350);menu.button(false);}capture=true;}
  if(verifySound){menu.emblem=0;menu.cursor=0;if(verifyStep==0){menu.motion(400,250);menu.button(true);menu.button(false);menu.motion(320,240);}if(verifyStep==1)menu.motion(350,280);if(verifyStep==2){menu.button(true);menu.motion(365,280);menu.heldTick();}if(verifyStep==3){menu.button(false);menu.motion(480,280);menu.button(false);}if(verifyStep==4){menu.motion(150,280);menu.button(false);}if(verifyStep==5){menu.motion(250,195);menu.button(false);}if(verifyStep==6){menu.motion(290,350);menu.button(true);}if(verifyStep==7){menu.button(false);menu.motion(320,240);}capture=true;}
  if(verifyMenus){static constexpr int order[]={1,2,3,4,5,6,21,24,21};menu.loadScreen(order[verifyStep]);menu.emblem=0;menu.cursor=0;menu.motion(320,240);if(verifyStep==8)menu.advanceCredits(10000);capture=true;}
- auto indexed=menu.compose();for(size_t i=0;i<indexed.size();i++){for(int c=0;c<3;c++)rgba[i*4+c]=menu.palette[indexed[i]*3+c];rgba[i*4+3]=255;}
+ const auto& indexed=menu.compose();for(size_t i=0;i<indexed.size();i++){for(int c=0;c<3;c++)rgba[i*4+c]=menu.palette[indexed[i]*3+c];rgba[i*4+3]=255;}
  require(SDL_UpdateTexture(texture,nullptr,rgba.data(),640*4),SDL_GetError());SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);SDL_RenderTexture(renderer,texture,nullptr,nullptr);
  if(menu.screen==21){SDL_Rect creditsClip{55,191,284,159};SDL_SetRenderClipRect(renderer,&creditsClip);for(const auto&row:menu.creditRows){if(row.id<0)continue;std::string text=campaignCreditsText(row.id);bool heading=!text.empty()&&text[0]=='*';if(heading){text.erase(0,1);if(!text.empty()&&text[0]=='0')text.erase(0,1);}SDL_SetRenderDrawColor(renderer,252,252,heading?0:252,255);SDL_RenderDebugText(renderer,197-float(text.size()*4),float(row.y),text.c_str());}SDL_SetRenderClipRect(renderer,nullptr);}
  if(!menu.notice.empty()){SDL_SetRenderDrawColor(renderer,0,0,0,240);SDL_FRect strip{0,464,640,16};SDL_RenderFillRect(renderer,&strip);SDL_SetRenderDrawColor(renderer,252,252,252,255);SDL_RenderDebugText(renderer,8,468,menu.notice.c_str());}
  for(size_t i=0;i<1296;i++){auto v=menu.cursors[menu.cursor][i];for(int c=0;c<3;c++)cursorRGBA[i*4+c]=menu.palette[v*3+c];cursorRGBA[i*4+3]=v?255:0;}SDL_UpdateTexture(cursorTexture,nullptr,cursorRGBA.data(),36*4);SDL_FRect cr{float(std::clamp(menu.mx,0,604)),float(std::clamp(menu.my,0,444)),36,36};if(menu.mx>=0&&menu.my>=0&&menu.mx<640&&menu.my<480)SDL_RenderTexture(renderer,cursorTexture,nullptr,&cr);
- if(capture){auto*surface=SDL_RenderReadPixels(renderer,nullptr);require(surface,SDL_GetError());auto name=captures/(verifyMenus?"menu_"+std::to_string(verifyStep)+".bmp":verifySound?"sound_"+std::to_string(verifyStep)+".bmp":verify?"verify_"+std::to_string(verifyStep)+".bmp":"capture_"+std::to_string(now)+".bmp");require(SDL_SaveBMP(surface,name.string().c_str()),SDL_GetError());SDL_DestroySurface(surface);capture=false;}
+ if(capture){
+  // Use RAII-style cleanup for the readback surface so exceptions in SDL_SaveBMP cannot leak it.
+  struct SurfaceGuard{SDL_Surface*s;~SurfaceGuard(){if(s)SDL_DestroySurface(s);}} surface{SDL_RenderReadPixels(renderer,nullptr)};
+  require(surface.s,SDL_GetError());
+  auto name=captures/(verifyMenus?"menu_"+std::to_string(verifyStep)+".bmp":verifySound?"sound_"+std::to_string(verifyStep)+".bmp":verify?"verify_"+std::to_string(verifyStep)+".bmp":"capture_"+std::to_string(now)+".bmp");
+  require(SDL_SaveBMP(surface.s,name.string().c_str()),SDL_GetError());
+  capture=false;
+ }
  SDL_RenderPresent(renderer);if((verify||verifySound||verifyMenus)&&++verifyStep==(verifyMenus?9:verifySound?8:5))menu.quit=true;SDL_Delay(10);
  }
  SDL_ShowCursor();SDL_DestroyTexture(cursorTexture);SDL_DestroyTexture(texture);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);audio.close();SDL_Quit();if(interactive)menu.saveSettings(home/"native-settings.ini");return 0;

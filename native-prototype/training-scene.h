@@ -20,6 +20,8 @@ struct GameplayWindow {
   width=int(std::lround(height*ratio));if(!SDL_SetWindowSize(window,width,height)||!SDL_SyncWindow(window))throw std::runtime_error(SDL_GetError());owner=SDL_GetWindowID(window);windowedHeight=height;
  }
  static void apply(SDL_Window* window,bool fullscreen,bool wide,bool ten=false){
+  // Guard against null window pointers consistently with fit().
+  if(!window)return;
   const bool wasFullscreen=(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0;const auto id=SDL_GetWindowID(window);int restore=wasFullscreen&&!fullscreen&&owner==id?windowedHeight:0;if(!wasFullscreen&&fullscreen){int width=0;owner=id;if(!SDL_GetWindowSize(window,&width,&windowedHeight))throw std::runtime_error(SDL_GetError());}
   if(!SDL_SetWindowFullscreen(window,fullscreen)||!SDL_SyncWindow(window))throw std::runtime_error(SDL_GetError());fit(window,wide,ten,restore);
  }
@@ -38,11 +40,13 @@ struct TrainingSceneHost {
  void toggleSmoothMotion(){smoothMotion=!smoothMotion;if(smoothMotionChanged)smoothMotionChanged(smoothMotion);}
  bool widescreen=false,wide1610=false;
  std::function<void(bool,bool)> widescreenChanged{};
- void toggleWidescreen(){widescreen=!widescreen;wide1610=widescreen;if(widescreenChanged)widescreenChanged(widescreen,wide1610);}
+ // Preserve the caller's 16:10 vs 16:9 preference when toggling widescreen.
+ void toggleWidescreen(){widescreen=!widescreen;if(widescreenChanged)widescreenChanged(widescreen,wide1610);}
  std::function<void(int)> pauseSound{};
  bool fullscreen=true;
  std::function<void(bool)> fullscreenChanged{};
- void toggleFullscreen(){fullscreen=!fullscreen;GameplayWindow::apply(window,fullscreen,widescreen,wide1610);if(fullscreenChanged)fullscreenChanged(fullscreen);}
+ // Apply the SDL fullscreen transition before committing `fullscreen` so exceptions never desync state.
+ void toggleFullscreen(){const bool next=!fullscreen;GameplayWindow::apply(window,next,widescreen,wide1610);fullscreen=next;if(fullscreenChanged)fullscreenChanged(fullscreen);}
  bool displayEvent(const SDL_Event& event){if(!GameplayWindow::fullscreenKey(event))return false;toggleFullscreen();return true;}
 };
 int playTrainingScene(TrainingSceneHost& host);
