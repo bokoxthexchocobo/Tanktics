@@ -79,4 +79,14 @@ inline StartupResult playEnhancedMovie(SDL_Window*,SDL_Renderer* renderer,const 
  }return StartupResult::Finished;
 }
 inline StartupResult playMediaMovie(SDL_Window* window,SDL_Renderer* renderer,const std::filesystem::path& home,int id,int volume,const std::function<bool(const SDL_Event&)>& event={}){const auto path=enhancedMoviePath(home,id);if(!std::filesystem::is_regular_file(path)){std::cerr<<"Movie unavailable: "<<path.filename().string()<<'\n';return StartupResult::Finished;}return playEnhancedMovie(window,renderer,path,volume,event);}
-inline StartupResult playStartup(SDL_Window* window,SDL_Renderer* renderer,const std::filesystem::path& home,int volume,const std::function<bool(const SDL_Event&)>& displayEvent={},const std::function<void()>& backgroundTick={}){StartupGamepads gamepads;for(int id:{7,6,1}){const auto result=playEnhancedMovie(window,renderer,enhancedMoviePath(home,id),volume,displayEvent,&gamepads,id==7,backgroundTick);if(result!=StartupResult::Finished)return result;}return StartupResult::Finished;}
+inline StartupResult playStartup(SDL_Window* window,SDL_Renderer* renderer,const std::filesystem::path& home,int volume,const std::function<bool(const SDL_Event&)>& displayEvent={},const std::function<void()>& backgroundTick={}){
+ StartupGamepads gamepads;
+ for(int id:{7,6,1}){
+  const auto path=enhancedMoviePath(home,id);
+  // Skip missing optional startup movies gracefully instead of failing startup.
+  if(!std::filesystem::is_regular_file(path)){std::cerr<<"Startup movie unavailable: "<<path.filename().string()<<'\n';continue;}
+  const auto result=playEnhancedMovie(window,renderer,path,volume,displayEvent,&gamepads,id==7,backgroundTick);
+  if(result!=StartupResult::Finished)return result;
+ }
+ return StartupResult::Finished;
+}
