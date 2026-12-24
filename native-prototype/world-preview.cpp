@@ -1,5 +1,6 @@
 #include <cfenv>
 #include <new>
+#include <span>
 #include <tuple>
 #include "world-mesh-workers.h"
 #include "world-pixel-reader.h"

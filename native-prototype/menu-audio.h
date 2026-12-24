@@ -26,8 +26,9 @@ public:
  MenuAudio()=default;MenuAudio(const MenuAudio&)=delete;MenuAudio&operator=(const MenuAudio&)=delete;
  ~MenuAudio(){close();}
  static bool load(const std::filesystem::path&p,SDL_AudioSpec&spec,std::vector<Uint8>&bytes){
-  // Convert path to UTF-8 explicitly so non-ASCII Windows paths work with SDL_LoadWAV.
-  const std::string utf8=p.u8string();
+  // Convert path to UTF-8 explicitly (works in both C++17 and C++20 u8string).
+  const auto u8=p.u8string();
+  const std::string utf8(u8.begin(),u8.end());
   Uint8*buf=nullptr;Uint32 n=0;
   if(!SDL_LoadWAV(utf8.c_str(),&spec,&buf,&n))return false;
   bool ok=spec.format==SDL_AUDIO_S16LE&&spec.channels==1&&spec.freq>=4000&&spec.freq<=48000&&n>0&&n%2==0;

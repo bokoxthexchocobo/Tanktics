@@ -2,6 +2,7 @@
 #include <unordered_map>
 #include <memory>
 #include "world-native-number.h"
+#include "world-custom-arsenal.h"
 //4b23c0 full native desired-speed arithmetic, with separate4227b0
 //float argument spills.4b25d0 load is distinct from capacity/demand/mass.
 struct NativeTankDesiredSpeed {
