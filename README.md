@@ -8,7 +8,7 @@ Tanktics is fully playable from start to finish on Windows and Android. Ongoing 
 
 ## Download
 
-**Windows:** [Download Tanktics-Windows-v0.2-hf1.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.2-hf1), extract the entire ZIP into a writable folder, and open **Tanktics.exe**. Includes the compiled Windows runtime, prepared level/menu assets, and high-score seed; no building or separate download is needed. Missing optional startup FMV clips are skipped gracefully. Requires 64-bit Windows 10 or 11.
+**Windows:** [Download Tanktics-Windows-v0.2-hf2.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.2-hf2), extract the entire ZIP into a writable folder, and open **Tanktics.exe**. Includes the compiled Windows runtime, prepared level/menu assets, and high-score seed; no building or separate download is needed. Missing optional startup FMV clips and soundtrack WAVs are skipped gracefully. Requires 64-bit Windows 10 or 11.
 
 **Android:** [Download Tanktics-To-Go.apk](https://github.com/MikuruSaori/Tanktics/releases/download/release-v0.6.0/Tanktics-To-Go.apk) on your phone, open it and follow Android’s installation prompts. The APK includes all game data, movies and music. Requires Android 9 or newer and a 64-bit ARM device.
 
@@ -28,7 +28,7 @@ On mobile, **Controls > Help** is available from the main and pause menus.
 See the **[build guide](docs/BUILD.md)** for original game data, CD/ISO instructions, and developer builds. Once `game/data/tankdata.bin`, `game/data/hstable`, and `game/tanktics.exe` are in place, you can install dependencies, compile, self-test, and package a single Windows release ZIP with:
 
 ```powershell
-.\scripts\build-release.ps1 -Version 0.2-hf1 -InstallDeps
+.\scripts\build-release.ps1 -Version 0.2-hf2 -InstallDeps
 ```
 
 ## Source code
