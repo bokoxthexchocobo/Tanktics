@@ -1,15 +1,59 @@
 param(
  [switch]$PrepareAssets,
+ [switch]$PrepareOnly,
  [switch]$PrepareContacts,
+ [switch]$PrepareStartup,
+ [string]$Python="python",
  [string]$Compiler="$PSScriptRoot\deps\llvm\llvm-mingw-20261006-ucrt-x86_64\bin\clang++.exe",
  [string]$SDLRoot="$PSScriptRoot\deps\sdl\SDL3-3.4.18\x86_64-w64-mingw32"
 )
 $ErrorActionPreference='Stop'
-$Compiler=(Resolve-Path -LiteralPath $Compiler).Path
-$SDLRoot=(Resolve-Path -LiteralPath $SDLRoot).Path
+if(!$PrepareOnly){
+ $Compiler=(Resolve-Path -LiteralPath $Compiler).Path
+ $SDLRoot=(Resolve-Path -LiteralPath $SDLRoot).Path
+}
 Push-Location -LiteralPath $PSScriptRoot
 try {
- $training2Companions=@('.bin','-scenery.bin','-scenery-depths.bin','-scenery-state.bin','-level.bin','-meshes.bin','-sprites.bin','-water-layers.bin','-structures.bin','-contact.bin','-activation.bin','-mission.bin','-actor-ledger.bin','-mission-text.bin')
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-liquid-materials.bin')){node .\prepare-world.cjs --native-liquid-materials;if($LASTEXITCODE -ne 0){throw 'Original native liquid-material preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-liquid-regions.bin')){node .\prepare-world.cjs --native-liquid-regions;if($LASTEXITCODE -ne 0){throw 'Original native liquid-region preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-terrain-lookup.bin')){node .\prepare-world.cjs --native-terrain-lookup;if($LASTEXITCODE -ne 0){throw 'Original native terrain lookup preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-terrain-startup.bin')){node .\prepare-world.cjs --native-terrain-startup;if($LASTEXITCODE -ne 0){throw 'Original native terrain startup preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-overlay-frames.bin')){node .\prepare-destruction-effects.cjs --native-overlay-frames;if($LASTEXITCODE -ne 0){throw 'Original native overlay frame preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-sprite-frames.bin')){node .\prepare-destruction-effects.cjs --native-sprite-frames;if($LASTEXITCODE -ne 0){throw 'Original native sprite frame preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-sprite-pixels.bin')){node .\prepare-destruction-effects.cjs --native-sprite-pixels;if($LASTEXITCODE -ne 0){throw 'Original native sprite pixel preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-cached-sprites.bin')){node .\prepare-destruction-effects.cjs --native-cached-sprites;if($LASTEXITCODE -ne 0){throw 'Original native cached sprite preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-graphic-models.bin')){node .\prepare-destruction-effects.cjs --native-graphic-models;if($LASTEXITCODE -ne 0){throw 'Original native graphic model preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-polygon-models.bin') -or [BitConverter]::ToUInt32([IO.File]::ReadAllBytes((Join-Path (Get-Location) 'bin/world-assets/shared-native-polygon-models.bin')),4) -ne 2){node .\prepare-destruction-effects.cjs --native-polygon-models;if($LASTEXITCODE -ne 0){throw 'Original packed polygon model preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-graphic-bounds.bin')){node .\prepare-destruction-effects.cjs --native-graphic-bounds;if($LASTEXITCODE -ne 0){throw 'Original native graphic bounds preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-terrain-pixels.bin')){node .\prepare-world.cjs --native-terrain-pixels;if($LASTEXITCODE -ne 0){throw 'Original native terrain pixel preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-terrain-thresholds.bin')){node .\prepare-world.cjs --native-terrain-thresholds;if($LASTEXITCODE -ne 0){throw 'Original native terrain threshold preparation failed'}}
+ if($PrepareStartup){
+  & $Python .\prepare-startup.py
+  if($LASTEXITCODE -ne 0){throw 'Startup movie preparation failed; provide Python with PyAV16.0.1 using -Python'}
+ }
+ if($PrepareAssets -or !(Test-Path -LiteralPath 'bin/world-assets/shared-outcomes.bin') -or !(Test-Path -LiteralPath 'bin/world-assets/outcomes/futlose.wav')){
+  node .\prepare-outcomes.cjs
+  if($LASTEXITCODE -ne 0){throw 'Original mission outcome preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-tank-groups.bin') -or !(Test-Path -LiteralPath 'bin/world-assets/shared-range-indicator.bin') -or !(Test-Path -LiteralPath 'bin/world-assets/shared-hover-names.bin')){
+  node .\prepare-command-markers.cjs
+  if($LASTEXITCODE -ne 0){throw 'Original tank group artwork preparation failed'}
+  Copy-Item -LiteralPath 'world-assets/shared-tank-groups.bin' -Destination 'bin/world-assets/shared-tank-groups.bin' -Force
+  Copy-Item -LiteralPath 'world-assets/shared-range-indicator.bin' -Destination 'bin/world-assets/shared-range-indicator.bin' -Force
+  Copy-Item -LiteralPath 'world-assets/shared-hover-names.bin' -Destination 'bin/world-assets/shared-hover-names.bin' -Force
+ }
+ $training2Companions=@('.bin','-scenery.bin','-scenery-depths.bin','-scenery-state.bin','-level.bin','-meshes.bin','-sprites.bin','-water-layers.bin','-structures.bin','-structure-poses.bin','-contact.bin','-activation.bin','-mission.bin','-actor-ledger.bin','-mission-text.bin')
+ # Keep legacy Training1 contact-v2 fixtures separate from the normal shared
+ # loader's source-bound contact cache. The terrain/scenery bytes are identical.
+ $training1Companions=$training2Companions | Where-Object { $_ -ne '-contact.bin' }
+ $training1Missing=$training1Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/training1'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $training1Missing -or !(Test-Path -LiteralPath 'bin/world-assets/training1-shared-contact.bin')){
+  node .\prepare-level.cjs L:24 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Training1 shared foundation preparation failed'}
+  New-Item -ItemType Directory -Path 'bin/world-assets' -Force > $null
+  foreach($suffix in $training1Companions){Copy-Item -LiteralPath ('world-assets/training1'+$suffix) -Destination ('bin/world-assets/training1'+$suffix) -Force}
+  Copy-Item -LiteralPath 'world-assets/training1-contact.bin' -Destination 'bin/world-assets/training1-shared-contact.bin' -Force
+ }
  $training2Missing=$training2Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/training2'+$_)) }
  if($training2Missing){
   node .\prepare-level.cjs L:25 --foundation
@@ -23,6 +67,60 @@ try {
   node .\prepare-level.cjs L:5 --foundation
   if($LASTEXITCODE -ne 0){throw 'Original Stone Age finale foundation preparation failed'}
   foreach($finaleSuffix in $finaleCompanions){Copy-Item -LiteralPath ('world-assets/stoneage6'+$finaleSuffix) -Destination ('bin/world-assets/stoneage6'+$finaleSuffix) -Force}
+ }
+ $training3Companions=$finaleCompanions
+ $training3Missing=$training3Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/training3'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $training3Missing){
+  node .\prepare-level.cjs L:26 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Training3 source foundation preparation failed'}
+  foreach($training3Suffix in $training3Companions){Copy-Item -LiteralPath ('world-assets/training3'+$training3Suffix) -Destination ('bin/world-assets/training3'+$training3Suffix) -Force}
+ }
+ $training4Companions=$training2Companions+@('-powerups.bin','-powerup-meshes.bin')
+ $training4Missing=$training4Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/training4'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $training4Missing){
+  node .\prepare-level.cjs L:27 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Training4 source foundation preparation failed'}
+  foreach($training4Suffix in $training4Companions){Copy-Item -LiteralPath ('world-assets/training4'+$training4Suffix) -Destination ('bin/world-assets/training4'+$training4Suffix) -Force}
+ }
+ # Defense courses reuse shared constructors; Training8 also contains an original powerup.
+ $defenseCompanions=$training2Companions+@('-factory.bin','-factory-outputs.bin','-factory-meshes.bin','-tank-templates.bin','-tank-template-components.bin','-tank-template-meshes.bin','-receiver-models.bin')
+ foreach($defenseSpec in @(@{Selector='L:28';Name='training5'},@{Selector='L:29';Name='training6'},@{Selector='L:30';Name='training7'},@{Selector='L:31';Name='training8'})){
+  $courseCompanions=$defenseCompanions
+  if($defenseSpec.Selector -eq 'L:31'){$courseCompanions+=@('-powerups.bin','-powerup-meshes.bin')}
+  $defenseMissing=$courseCompanions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/'+$defenseSpec.Name+$_)) }
+  if($PrepareAssets -or $PrepareContacts -or $defenseMissing){
+   node .\prepare-level.cjs $defenseSpec.Selector --foundation
+   if($LASTEXITCODE -ne 0){throw ('Original '+$defenseSpec.Name+' source foundation preparation failed')}
+   foreach($defenseSuffix in $courseCompanions){Copy-Item -LiteralPath ('world-assets/'+$defenseSpec.Name+$defenseSuffix) -Destination ('bin/world-assets/'+$defenseSpec.Name+$defenseSuffix) -Force}
+  }
+ }
+ $stoneage2Companions=$finaleCompanions+@('-receiver-models.bin')
+ $stoneage2Missing=$stoneage2Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/stoneage2'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $stoneage2Missing){
+  node .\prepare-level.cjs L:1 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Stone Age2 foundation preparation failed'}
+  foreach($stoneage2Suffix in $stoneage2Companions){Copy-Item -LiteralPath ('world-assets/stoneage2'+$stoneage2Suffix) -Destination ('bin/world-assets/stoneage2'+$stoneage2Suffix) -Force}
+ }
+ $stoneage3Companions=$stoneage2Companions
+ $stoneage3Missing=$stoneage3Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/stoneage3'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $stoneage3Missing){
+  node .\prepare-level.cjs L:2 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Stone Age3 source foundation preparation failed'}
+  foreach($stoneage3Suffix in $stoneage3Companions){Copy-Item -LiteralPath ('world-assets/stoneage3'+$stoneage3Suffix) -Destination ('bin/world-assets/stoneage3'+$stoneage3Suffix) -Force}
+ }
+ $stoneage4Companions=$stoneage2Companions
+ $stoneage4Missing=$stoneage4Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/stoneage4'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $stoneage4Missing){
+  node .\prepare-level.cjs L:3 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Stone Age4 source foundation preparation failed'}
+  foreach($stoneage4Suffix in $stoneage4Companions){Copy-Item -LiteralPath ('world-assets/stoneage4'+$stoneage4Suffix) -Destination ('bin/world-assets/stoneage4'+$stoneage4Suffix) -Force}
+ }
+ $stoneage5Companions=$stoneage2Companions
+ $stoneage5Missing=$stoneage5Companions | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/stoneage5'+$_)) }
+ if($PrepareAssets -or $PrepareContacts -or $stoneage5Missing){
+  node .\prepare-level.cjs L:4 --foundation
+  if($LASTEXITCODE -ne 0){throw 'Original Stone Age5 source foundation preparation failed'}
+  foreach($suffix in $stoneage5Companions){Copy-Item -LiteralPath ('world-assets/stoneage5'+$suffix) -Destination ('bin/world-assets/stoneage5'+$suffix) -Force}
  }
  foreach($scenerySpec in @(@('L:0','stoneage1','stoneage1-content'),@('L:24','training1','training1'),@('L:25','training2','training2'))){
   if(!(Test-Path -LiteralPath ('bin/world-assets/'+$scenerySpec[2]+'-scenery-state.bin'))){
@@ -44,6 +142,18 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Original shared mission font preparation failed'}
   New-Item -ItemType Directory -Path 'bin/world-assets' -Force > $null
   Copy-Item -LiteralPath 'world-assets/training1-font.bin' -Destination 'bin/world-assets/training1-font.bin' -Force
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/gameplay-hud-font.bin')){
+  node .\prepare-training-font.cjs
+  if($LASTEXITCODE -ne 0){throw 'Original HUD font preparation failed'}
+  New-Item -ItemType Directory -Path 'bin/world-assets' -Force > $null
+  Copy-Item -LiteralPath 'world-assets/gameplay-hud-font.bin' -Destination 'bin/world-assets/gameplay-hud-font.bin' -Force
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/gameplay-score-sprites.bin')){
+  node .\prepare-training-font.cjs
+  if($LASTEXITCODE -ne 0){throw 'Original score sprite preparation failed'}
+  New-Item -ItemType Directory -Path 'bin/world-assets' -Force > $null
+  Copy-Item -LiteralPath 'world-assets/gameplay-score-sprites.bin' -Destination 'bin/world-assets/gameplay-score-sprites.bin' -Force
  }
  if(!(Test-Path -LiteralPath 'bin/world-assets/training1-highlights.bin')){
   node .\prepare-highlights.cjs
@@ -137,10 +247,11 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Original liquid preparation failed'}
   foreach($suffix in @('-water-layers.bin','-level.bin')){Copy-Item -LiteralPath ('world-assets/stoneage1'+$suffix) -Destination ('bin/world-assets/stoneage1-content'+$suffix)}
  }
- if($PrepareAssets -or !(Test-Path -LiteralPath 'bin/world-assets/stoneage1-content-structures.bin')){
+ if($PrepareAssets -or !(Test-Path -LiteralPath 'bin/world-assets/stoneage1-content-structures.bin') -or !(Test-Path -LiteralPath 'bin/world-assets/stoneage1-content-structure-poses.bin')){
   node .\prepare-level.cjs L:0 --structures
   if($LASTEXITCODE -ne 0){throw 'Original gate/wall structure preparation failed'}
   Copy-Item -LiteralPath 'world-assets/stoneage1-structures.bin' -Destination 'bin/world-assets/stoneage1-content-structures.bin'
+  Copy-Item -LiteralPath 'world-assets/stoneage1-structure-poses.bin' -Destination 'bin/world-assets/stoneage1-content-structure-poses.bin'
  }
  $contactCurrent=$false
  if(Test-Path -LiteralPath 'bin/world-assets/stoneage1-content-contact.bin'){$contactHeader=[IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'bin/world-assets/stoneage1-content-contact.bin'));$contactCurrent=$contactHeader.Length -ge 48 -and [BitConverter]::ToUInt32($contactHeader,4) -eq 7}
@@ -215,6 +326,15 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Shared era0 sidebar preparation failed'}
   Copy-Item -LiteralPath 'world-assets/training1-gameplay-sidebar.bin' -Destination 'bin/world-assets/training1-gameplay-sidebar.bin'
  }
+ $borderPrefixes=@('training1','medieval','industrial','future')
+ if(@($borderPrefixes | Where-Object { !(Test-Path -LiteralPath ('bin/world-assets/'+$_+'-gameplay-border.bin')) }).Count -gt 0){
+  node .\prepare-gameplay-sidebar.cjs
+  if($LASTEXITCODE -ne 0){throw 'Original hidden-border preparation failed'}
+  foreach ($eraPrefix in $borderPrefixes) {
+   $borderFile=$eraPrefix+'-gameplay-border.bin'
+   Copy-Item -LiteralPath (Join-Path 'world-assets' $borderFile) -Destination (Join-Path 'bin/world-assets' $borderFile)
+  }
+ }
  if(!(Test-Path -LiteralPath 'bin/world-assets/shared-projectiles.bin')){
   node .\prepare-projectiles.cjs
   if($LASTEXITCODE -ne 0){throw 'Original projectile table preparation failed'}
@@ -223,6 +343,16 @@ try {
   node .\prepare-source-combat.cjs
   if($LASTEXITCODE -ne 0){throw 'Original weapon/trajectory preparation failed'}
  }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-scenery-flame-impact.bin')){
+  node .\prepare-destruction-effects.cjs --scenery-flame-impact
+  if($LASTEXITCODE -ne 0){throw 'Original scenery flame impact preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-burning-effects.bin')){
+  node .\prepare-destruction-effects.cjs --burning
+  if($LASTEXITCODE -ne 0){throw 'Original persistent fire artwork preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-native-shading.bin')){node .\prepare-native-shading.cjs;if($LASTEXITCODE -ne 0){throw 'Original native shading preparation failed'}}
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-timed-powerups.bin')){node .\prepare-destruction-effects.cjs --timed-powerups;if($LASTEXITCODE -ne 0){throw 'Original timed powerup artwork preparation failed'}}
  if(!(Test-Path -LiteralPath 'bin/world-assets/shared-destruction-effects-powerup.bin')){
   node .\prepare-destruction-effects.cjs --powerup
   if($LASTEXITCODE -ne 0){throw 'Original powerup ring artwork preparation failed'}
@@ -235,7 +365,80 @@ try {
   node .\prepare-destruction-effects.cjs --liquids
   if($LASTEXITCODE -ne 0){throw 'Original liquid effect preparation failed'}
  }
- if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon16.bin')){
+ $weapon20Ready=$false
+ if(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon20.bin'){
+  $weapon20Header=[System.IO.File]::ReadAllBytes((Resolve-Path 'bin/world-assets/shared-source-combat-weapon20.bin').Path)
+  $weapon20Ready=$weapon20Header.Length -ge 8 -and [System.Text.Encoding]::ASCII.GetString($weapon20Header,0,4) -eq 'TN20' -and [System.BitConverter]::ToUInt32($weapon20Header,4) -eq 2
+ }
+ if(!$weapon20Ready){
+  node .\prepare-source-combat.cjs --weapon20
+  if($LASTEXITCODE -ne 0){throw 'Original weapon20 catalog preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-actor-transforms.bin')){
+  node .\prepare-source-combat.cjs --actor-transforms
+  if($LASTEXITCODE -ne 0){throw 'Original actor transform initialization failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-liquid-drip-bounds.bin')){
+  node .\prepare-source-combat.cjs --liquid-drip-bounds
+  if($LASTEXITCODE -ne 0){throw 'Original physical liquid droplet bounds preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-switch-bounds.bin')){
+  node .\prepare-source-combat.cjs --switch-bounds
+  if($LASTEXITCODE -ne 0){throw 'Original switch bounds preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-resource-bounds.bin')){
+  node .\prepare-source-combat.cjs --resource-bounds
+  if($LASTEXITCODE -ne 0){throw 'Original resource bounds preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-actor-mass.bin')){
+  node .\prepare-source-combat.cjs --actor-mass
+  if($LASTEXITCODE -ne 0){throw 'Original actor mass preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-sheep-death.bin')){
+  node .\prepare-source-combat.cjs --sheep-death
+  if($LASTEXITCODE -ne 0){throw 'Original sheep projectile retirement preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-medieval-models.bin')){
+  node .\prepare-source-combat.cjs --medieval-models
+  if($LASTEXITCODE -ne 0){throw 'Original Medieval weapon model preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon9-models.bin')){
+  node .\prepare-source-combat.cjs --weapon9-models
+  if($LASTEXITCODE -ne 0){throw 'Weapon9 original model preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-ballistic-models.bin')){
+  node .\prepare-source-combat.cjs --ballistic-models
+  if($LASTEXITCODE -ne 0){throw 'Original ballistic weapon model preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon64.bin')){
+  node .\prepare-source-combat.cjs --weapon64
+  if($LASTEXITCODE -ne 0){throw 'Original weapon64 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon7.bin')){
+  node .\prepare-source-combat.cjs --weapon7
+  if($LASTEXITCODE -ne 0){throw 'Original weapon7 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon21.bin')){
+  node .\prepare-source-combat.cjs --weapon21
+  if($LASTEXITCODE -ne 0){throw 'Original weapon21 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon18.bin')){
+  node .\prepare-source-combat.cjs --weapon18
+  if($LASTEXITCODE -ne 0){throw 'Original weapon18 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon27.bin')){
+  node .\prepare-source-combat.cjs --weapon27
+  if($LASTEXITCODE -ne 0){throw 'Original weapon27 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon3.bin')){
+  node .\prepare-source-combat.cjs --weapon3
+  if($LASTEXITCODE -ne 0){throw 'Original weapon3 preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-sheep.bin')){
+  node .\prepare-source-combat.cjs --sheep
+  if($LASTEXITCODE -ne 0){throw 'Original sheep projectile preparation failed'}
+ }
+ if(!(Test-Path -LiteralPath 'bin/world-assets/shared-source-combat-weapon16-sprites.bin')){
   node .\prepare-source-combat.cjs --weapon16
   if($LASTEXITCODE -ne 0){throw 'Original weapon16 preparation failed'}
  }
@@ -252,7 +455,20 @@ try {
   node .\prepare-scene-powerups.cjs
   if($LASTEXITCODE -ne 0){throw 'Original scene powerup preparation failed'}
  }
- & $Compiler '-std=c++17' '-O2' '-Wall' '-Wextra' '-mwindows' '-DTANKTICS_WORLD_LIBRARY' 'main.cpp' 'world-preview.cpp' "-I$SDLRoot\include" "-L$SDLRoot\lib" '-lSDL3' '-o' 'bin\tanktics-stoneage-contact-review.exe'
+ # Reviewed original timed courses retain their own data and constructor identities.
+ $trialCompanions=@('.bin','-scenery.bin','-scenery-depths.bin','-scenery-state.bin','-level.bin','-meshes.bin','-sprites.bin','-water-layers.bin','-structures.bin','-structure-poses.bin','-contact.bin','-activation.bin','-mission.bin','-actor-ledger.bin','-mission-text.bin','-tank-templates.bin','-tank-template-components.bin','-tank-template-meshes.bin','-sky-coverage.bin')
+ foreach($trialNumber in 1..8){
+  $trialName="timetrial$trialNumber"
+  $trialLevel="L:$($trialNumber+31)"
+  $requiredTrialCompanions=$trialCompanions
+  if($trialNumber -eq 5 -or $trialNumber -eq 7){$requiredTrialCompanions+=@('-factory.bin','-factory-outputs.bin','-factory-meshes.bin')}
+  if($trialNumber -eq 7){$requiredTrialCompanions+=@('-powerups.bin','-powerup-meshes.bin')}
+  $missingTrial=@($requiredTrialCompanions | Where-Object { !(Test-Path -LiteralPath ("world-assets/"+$trialName+$_)) })
+  if($PrepareAssets -or $missingTrial.Count){node .\prepare-level.cjs $trialLevel --foundation;if($LASTEXITCODE -ne 0){throw "Original $trialName preparation failed"}}
+  foreach($suffix in $requiredTrialCompanions){Copy-Item -LiteralPath ("world-assets/"+$trialName+$suffix) -Destination ("bin/world-assets/"+$trialName+$suffix) -Force}
+ }
+ if($PrepareOnly){Write-Output 'Original level runtime assets prepared.'; return}
+ & $Compiler '-std=c++17' '-O2' '-Wall' '-Wextra' '-mwindows' '-DTANKTICS_WORLD_LIBRARY' 'main.cpp' 'world-preview.cpp' "-I$SDLRoot\include" "-L$SDLRoot\lib" '-lSDL3' '-lmfplat' '-lmfreadwrite' '-lmfuuid' '-lole32' '-o' 'bin\tanktics-stoneage-contact-review.exe'
  if($LASTEXITCODE -ne 0){throw 'Review compilation failed'}
  & .\bin\tanktics-stoneage-contact-review.exe --level-loading-test | Out-Host
  if($LASTEXITCODE -ne 0){throw 'Original level runtime checks failed'}

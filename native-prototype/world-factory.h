@@ -2,6 +2,12 @@
 #include "world-sheep-navigation.h"
 // Recovered factory queue/clock; output creation and sheep parenting are adapters.
 using FactoryOrder=std::array<uint8_t,4>;
+//480560/4805b0/480600, in FactoryHealth intake/satellite/base order.
+std::array<int,3> nativeFactoryChildModels(int era){
+ if(era<0||era>3)throw std::runtime_error("Unsupported original factory model era");
+ static constexpr int models[4][3]={{61,63,62},{214,216,215},{338,340,339},{476,478,477}};
+ return {models[era][0],models[era][1],models[era][2]};
+}
 // 43cc30 keeps three independent child health words. The wrapper initially
 // copies the intake;40d5d0 recomputes its minimum after repairing all children.
 struct FactoryHealth : CompoundHealth {
@@ -16,25 +22,35 @@ struct FactoryHealth : CompoundHealth {
 //43bd70/491a30: carried-object zone pulse is separate from hover/selection markers.
 struct FactoryZoneHighlight {
  std::array<uint8_t,2> remaining{};std::array<int,2> shade{};
- static int extent(const std::array<int,6>& bounds){int value=0;for(int n:bounds){const int64_t mag=std::abs(int64_t(n));value=std::max(value,int(std::min<int64_t>(mag,(std::numeric_limits<int>::max)())));}return value;}
- static int zone(ContactVector delta,int held,int intake,int base){
-  if(!std::isfinite(delta.x)||!std::isfinite(delta.z)||std::abs(delta.x)>32768.0||std::abs(delta.z)>32768.0)return -1;
-  auto square=[](double n){const float fixed=float(n*65536.0);return int64_t(std::nearbyint(float(fixed*fixed)*1.5258789e-5f));};
-  const int64_t distance=square(delta.x)+square(delta.z);
-  if(int64_t(intake)+held>0&&distance<square((int64_t(intake)+held)/65536.0))return 0;
-  // Guard negative (base - held) so squaring a negative radius never produces a false positive zone 1.
-  if(int64_t(base)-held>0&&distance<square((int64_t(base)-held)/65536.0))return 1;
-  return -1;
- }
+ static int extent(const std::array<int,6>& bounds){int value=0;for(int n:bounds)value=std::max(value,int(std::abs(int64_t(n))));return value;}
+ static int zone(ContactVector delta,int held,int intake,int base){auto square=[](double n){const float fixed=float(n*65536.0);return int64_t(std::nearbyint(float(fixed*fixed)*1.5258789e-5f));};const int64_t distance=square(delta.x)+square(delta.z);if(distance<square((int64_t(intake)+held)/65536.0))return 0;if(distance<square((int64_t(base)-held)/65536.0))return 1;return -1;}
  void step(int zone,int phase,const std::array<int,5120>& sine){const int pulse=std::abs(int(std::nearbyint(float(sine[phase&4095])*6.0f))/65536);for(int i=0;i<2;i++)if(remaining[i]){shade[i]=pulse;if(remaining[i]!=128&&!--remaining[i])shade[i]=0;}if(zone>=0&&zone<2)remaining[zone]=2;}
  //16:0 row24 is RGB identity for the raw-texture source raster; bank6 damage uses a different origin.
  int row(int child)const{return remaining[child]?1+std::clamp(24+shade[child],0,31):0;}
 };
+//4af350 reads applied world X/Z (+146/+166), stored radius18a and localY bounds.
+//The x delta stays x87 extended until its call spill; z and radius spill first.
+struct NativeFactorySurfaceHeight {
+ static int32_t sample(int32_t x,int32_t z,const std::array<int32_t,3>& point,int32_t radius,int32_t minimum,int32_t maximum){const int32_t dx=int32_t(uint32_t(x)-uint32_t(point[0])),dz=int32_t(uint32_t(z)-uint32_t(point[2]));const float fz=float(dz),fr=float(radius);const int32_t sx=nativeFloatCallInteger(static_cast<long double>(dx)*dx/65536.0L),sz=nativeFloatCallInteger(static_cast<long double>(fz)*fz/65536.0L),sr=nativeFloatCallInteger(static_cast<long double>(fr)*fr/65536.0L);return int32_t(uint32_t(sx)+uint32_t(sz))<=sr?int32_t(uint32_t(maximum)-uint32_t(minimum)):0;}
+};
+//43c900: separate tile-byte5 factory regions, not byte4 fine occupancy.
+struct NativeFactoryRegionStamp {
+ struct Plan {std::array<uint32_t,4> rectangle{};uint8_t marker=0;bool writes=false;};
+ static int32_t coordinate(int32_t value){if(value>=0)return value/65536;const int32_t neg=int32_t(0u-uint32_t(value));const int32_t shifted=neg>=0?neg/65536:-int32_t((-int64_t(neg)+65535)/65536);return int32_t(0u-uint32_t(shifted));}
+ static bool prepare(const std::array<int32_t,3>& point,const std::array<int,6>& bounds,int index,Plan& out){
+  const auto cell=[](int32_t p,int b){return uint32_t(coordinate(int32_t(uint32_t(p)+uint32_t(b))));};Plan next;next.rectangle={cell(point[0],bounds[0]),cell(point[0],bounds[1]),cell(point[2],bounds[4]),cell(point[2],bounds[5])};next.marker=uint8_t((uint32_t(uint8_t(index))+1u)*64u);const auto& r=next.rectangle;next.writes=r[0]<=r[1]&&r[2]<=r[3];if(next.writes&&(r[1]>=128||r[3]>=128))return false;out=next;return true;
+ }
+ template<class Writer> static bool visit(const Plan& plan,size_t size,Writer write){if(size!=128*128)return false;if(plan.writes){const auto& r=plan.rectangle;if(r[0]>r[1]||r[2]>r[3]||r[1]>=128||r[3]>=128)return false;for(uint32_t x=r[0];x<=r[1];++x)for(uint32_t z=r[2];z<=r[3];++z)write(x*128+z,plan.marker);}return true;}
+ static bool apply(const Plan& plan,std::vector<uint8_t>& tiles){return visit(plan,tiles.size(),[&](uint32_t index,uint8_t marker){tiles[index]=uint8_t((tiles[index]&63u)|marker);});}
+};
 // Private26 controls color/conversion; private28 is remaining factory work.
 // They have different constructor values and must never share a predicate.
-struct FactorySheep {int piece=-1,factory=-1,work=0x7fff,mode=2,angle=0,frame=0,visualSprite=-1;double radius=0;int colorProgress=0,actorEra=5,visualColor=102;bool initialized=false;int timer=0,direction=0,desiredYaw=0,turn=0,speed=0;std::array<int32_t,2> destination{};ModelAnimationClock animation;
+struct FactorySheep {int piece=-1,factory=-1,work=0x7fff,mode=2,angle=0,frame=0,visualSprite=-1;double radius=0;int colorProgress=0,actorEra=5,visualColor=102;bool initialized=false,painHit=false;int panicSpin=0;int timer=0,direction=0,desiredYaw=0,turn=0,speed=0,preySlot=-1;uint64_t preyGeneration=0;std::array<int32_t,2> destination{};ModelAnimationClock animation;
  int pickupEra()const{return actorEra;}
- static FactorySheep fromSource(int piece,int state){if(state!=0&&state!=2&&state!=4)throw std::runtime_error("Unsupported original sheep constructor state");FactorySheep s;s.piece=piece;s.actorEra=state==4?4:5;s.colorProgress=state==4?0x7fff:state==2?54:0;s.visualColor=state==4?113:state==2?103:102;s.mode=state==2?0x10:2;return s;}
+ bool requiresCraneRelease()const{return int16_t(uint16_t(colorProgress))==32767||uint8_t(actorEra)==4;}
+ //477980 case9 preserves an ongoing423b20 conversion when selected.
+ void selectedByMagnet(){if(mode!=0x10)mode=int((uint32_t(mode)&0xffff8400u)|0x400u);}
+ static FactorySheep fromSource(int piece,int state){if(state!=0&&state!=1&&state!=2&&state!=4)throw std::runtime_error("Unsupported original sheep constructor state");FactorySheep s;s.piece=piece;s.work=state==1?0:0x7fff;s.actorEra=state==4?4:5;s.colorProgress=state==4?0x7fff:state==2?54:0;s.visualColor=state==4?113:state==2?103:102;s.mode=state==2?0x10:2;return s;}
 };
 struct SheepAnimations {
  std::array<ModelEffectProgram,12> programs;std::array<std::vector<int>,12> frames;PartMeshes meshes;
@@ -71,8 +87,8 @@ inline void sheepAnimationTests(const std::vector<uint8_t>& bytes){
 }
 int factoryRadius(const std::array<int,6>& bounds){int sum=0;for(int axis=0;axis<6;axis+=2){const float span=float(bounds[axis+1]-bounds[axis]);sum+=int(span*span/65536.0f);}return (int(std::sqrt(double(sum)))*256)/2;}
 struct FactoryOutput {int type=0,kind=0,variant=0,era=0,model=0;ContactPart contact;int minY=0,maxY=0,mesh=0;std::vector<PartPose> frames;};
-std::vector<FactoryOutput> decodeFactoryOutputs(const std::vector<uint8_t>& b){
- if(b.size()<16||std::memcmp(b.data(),"TNFO",4)||le32(b.data()+4)!=1||!le32(b.data()+8)||le32(b.data()+8)>128||le32(b.data()+12)!=le32(b.data()+8)||b.size()!=16+le32(b.data()+8)*64)throw std::runtime_error("Invalid factory output catalog");std::vector<FactoryOutput> out;
+std::vector<FactoryOutput> decodeFactoryOutputs(const std::vector<uint8_t>& b,bool allowEmpty=false){
+ if(b.size()<16||std::memcmp(b.data(),"TNFO",4)||le32(b.data()+4)!=1||(!le32(b.data()+8)&&!allowEmpty)||le32(b.data()+8)>128||le32(b.data()+12)!=le32(b.data()+8)||b.size()!=16+le32(b.data()+8)*64)throw std::runtime_error("Invalid factory output catalog");std::vector<FactoryOutput> out;
  for(size_t p=16;p<b.size();p+=64){int v[16];for(int i=0;i<16;i++)v[i]=int32_t(le32(b.data()+p+i*4));if((v[0]!=0&&v[0]!=20)||(v[0]==0?(v[1]<0||v[1]>3||v[2]<0||v[2]>(v[1]==0?24:v[1]==1?13:v[1]==2?79:3)||v[3]<0||v[3]>5):(v[1]!=-1||v[2]<0||v[2]>11||v[3]!=-1))||v[4]<0||v[4]>=982||!(v[5]&4)||v[6]<=0||v[6]>100*65536||v[13]>v[14]||v[15]!=int(out.size()))throw std::runtime_error("Invalid factory output definition");for(int i=7;i<13;i++)if(std::abs(int64_t(v[i]))>8*65536)throw std::runtime_error("Invalid factory output bound");for(int i=7;i<13;i+=2)if(v[i]>v[i+1])throw std::runtime_error("Invalid factory output span");for(const auto& old:out)if(old.type==v[0]&&old.kind==v[1]&&old.variant==v[2])throw std::runtime_error("Duplicate factory output");out.push_back({v[0],v[1],v[2],v[3],v[4],{uint32_t(v[5]),v[6],{v[7],v[8],v[9],v[10],v[11],v[12]}},v[13],v[14],v[15],{}});}
  return out;
 }
@@ -80,11 +96,11 @@ struct TankTemplateCatalog {
  struct Template {int offset=0;std::vector<std::array<uint8_t,2>> parts;};
  int level=-1,dimension=0;uint8_t owners=0;std::vector<Template> templates;std::vector<FactoryOutput> components;
  int component(int kind,int variant)const{for(size_t i=0;i<components.size();i++)if(components[i].kind==kind&&components[i].variant==variant)return int(i);return -1;}
- bool resolve(int type,int owner,std::vector<int>& out)const{if(type<0||type>=int(templates.size())||owner<0||owner>=4||!(owners&(1u<<owner)))return false;std::vector<int> next;for(const auto& part:templates[type].parts){const int index=component(part[0],part[0]==3?owner:part[1]);if(index<0)return false;next.push_back(index);}out=std::move(next);return true;}
+ bool resolve(int type,int owner,std::vector<int>& out)const{type=uint8_t(type);owner=uint8_t(owner);if(type>=int(templates.size())||owner>=4||!(owners&(1u<<owner)))return false;std::vector<int> next;for(const auto& part:templates[type].parts){const int index=component(part[0],part[0]==3?owner:part[1]);if(index<0)return false;next.push_back(index);}out=std::move(next);return true;}
 };
 TankTemplateCatalog decodeTankTemplates(const std::vector<uint8_t>& bytes,const std::vector<uint8_t>& components,int level,int dimension){
  if(bytes.size()<32||std::memcmp(bytes.data(),"TNTT",4)||le32(bytes.data()+4)!=1||le32(bytes.data()+8)!=uint32_t(level)||le32(bytes.data()+12)!=uint32_t(dimension)||le32(bytes.data()+16)>64||!le32(bytes.data()+24)||(le32(bytes.data()+24)&~15u)||le32(bytes.data()+28)!=bytes.size())throw std::runtime_error("Invalid native tank template catalog");
- TankTemplateCatalog out;out.level=level;out.dimension=dimension;out.owners=uint8_t(le32(bytes.data()+24));out.components=decodeFactoryOutputs(components);if(out.components.size()!=le32(bytes.data()+20)||std::any_of(out.components.begin(),out.components.end(),[](const auto& d){return d.type!=0;}))throw std::runtime_error("Mixed tank template component bank");size_t p=32;
+ TankTemplateCatalog out;out.level=level;out.dimension=dimension;out.owners=uint8_t(le32(bytes.data()+24));out.components=decodeFactoryOutputs(components,le32(bytes.data()+16)==0);if(out.components.size()!=le32(bytes.data()+20)||std::any_of(out.components.begin(),out.components.end(),[](const auto& d){return d.type!=0;}))throw std::runtime_error("Mixed tank template component bank");size_t p=32;
  for(uint32_t n=0;n<le32(bytes.data()+16);n++){if(bytes.size()-p<8)throw std::runtime_error("Truncated tank template record");TankTemplateCatalog::Template entry;entry.offset=int(le32(bytes.data()+p));const uint32_t count=le32(bytes.data()+p+4);p+=8;if(entry.offset<0||entry.offset>2*1024*1024||(!out.templates.empty()&&entry.offset<=out.templates.back().offset)||count>10||bytes.size()-p<size_t(count)*2)throw std::runtime_error("Invalid tank template identity or members");for(uint32_t i=0;i<count;i++,p+=2){if(bytes[p]>3)throw std::runtime_error("Invalid tank template member kind");entry.parts.push_back({bytes[p],bytes[p+1]});}out.templates.push_back(std::move(entry));}
  if(p!=bytes.size())throw std::runtime_error("Trailing native tank template bytes");for(size_t type=0;type<out.templates.size();type++)for(int owner=0;owner<4;owner++)if(out.owners&(1u<<owner)){std::vector<int> resolved;if(!out.resolve(int(type),owner,resolved))throw std::runtime_error("Missing native tank template component");}return out;
 }
@@ -96,6 +112,9 @@ std::vector<FactorySetup> decodeFactorySetup(const std::vector<uint8_t>& b,int l
  if(p!=b.size())throw std::runtime_error("Trailing factory setup bytes");return out;
 }
 struct FactoryProduction {
+ // Successful output serial is shared with runtime provenance and preview.
+ uint64_t dispensed=0,scheduledAt=UINT64_MAX;FactoryOrder scheduledOrder{};
+ FactoryOrder scheduled(FactoryOrder order,uint64_t serial)const{return scheduledAt!=UINT64_MAX&&serial==scheduledAt?scheduledOrder:order;}
  int stock=0;uint16_t progress=0,cursor=0;uint8_t flags=0,sheep=0,speed=0;int meter=0;std::vector<FactoryOrder> orders;
  uint16_t speedTicks=0;bool boosted=false; //Private4e/50, separate from queue flags5c.
  void boost(){speed=8;speedTicks=360;boosted=true;}
@@ -107,15 +126,17 @@ struct FactoryProduction {
  void removeSheep(){if(!sheep)throw std::runtime_error("Missing factory sheep parent");sheep--;if(sheep<6){if(!speed)throw std::runtime_error("Invalid factory sheep speed");speed--;}}
  bool pending()const{return cursor<orders.size();}
  // 46c1e0 reads ten descriptors without advancing the production cursor.
- std::vector<FactoryOrder> preview()const{std::vector<FactoryOrder> out;size_t next=cursor;for(int i=0;i<10&&next<orders.size();i++){out.push_back(orders[next++]);if(next==orders.size()&&(flags&1))next=0;}return out;}
+ std::vector<FactoryOrder> preview()const{std::vector<FactoryOrder> out;size_t next=cursor;for(int i=0;i<10&&next<orders.size();i++){out.push_back(scheduled(orders[next++],dispensed+uint64_t(i)));if(next==orders.size()&&(flags&1))next=0;}return out;}
  // 43bfb0/43c010: resource pause preserves partial progress. Exactly400 is
  // not completion; one output per tick, residual progress and queue repeat.
- bool step(FactoryOrder& output){bool produced=false;if(pending()){if(stock<=1)meter=0;else{progress=uint16_t(progress+speed+1);if(progress<400)meter=progress;if(progress>400){stock=healthShort(stock-2);output=orders[cursor++];progress=uint16_t(progress-400);if(cursor>=orders.size()&&(flags&1))cursor=0;produced=true;}}}stepSpeed();return produced;}
+ bool step(FactoryOrder& output){bool produced=false;if(pending()){if(uint16_t(stock)<=1)meter=0;else{progress=uint16_t(progress+speed+1);if(progress<400)meter=progress;if(progress>400){stock=healthShort(stock-2);output=scheduled(orders[cursor++],dispensed);progress=uint16_t(progress-400);if(cursor>=orders.size()&&(flags&1))cursor=0;produced=true;}}}stepSpeed();return produced;}
 };
 //489130/4890f0: cargo is distinct from the tank's component stack.
 struct TankCargoMember {int identity=-1,type=-1;std::array<int,6> bounds{};ContactVector local{};};
 struct TankCargo {
  std::array<TankCargoMember,3> members{};int count=0;
+ //4b1961..19a7: private10B high six bits count visits; low two are UI state.
+ static bool stepClock(uint8_t& clock,uint32_t& flags){clock=uint8_t(clock-4u);if(clock&0xfcu)return false;flags|=0x4000000u;clock=uint8_t((clock&3u)|0x50u);return true;}
  bool contains(int id)const{for(int i=0;i<count;i++)if(members[i].identity==id)return true;return false;}
  bool carries(int type)const{for(int i=0;i<count;i++)if(members[i].type==type)return true;return false;}
  static int cost(int type){return type==17?3:type==28?1:0;}
@@ -133,6 +154,7 @@ struct TankCargo {
 };
 void tankCargoTests(){
  int checks=0;auto check=[&](bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);};TankCargo cargo;const std::array<int,6> tracks{-65536,65536,-32768,32768,-65536,65536},box{-16384,16384,-32768,32768,-16384,16384};
+ for(unsigned low=0;low<4;low++){uint8_t clock=uint8_t(0x50u|low);uint32_t flags=0x100010u;for(int visit=1;visit<=20;visit++)check(TankCargo::stepClock(clock,flags)==(visit==20)&&(clock&3u)==low,"Original cargo clock expires after twenty visits while preserving UI bits");check(clock==(0x50u|low)&&flags==0x4100010u,"Cargo expiry requests next-visit initialization and reloads the same source clock");}
  check(cargo.release()<0&&!cargo.contains(0)&&!cargo.carries(28),"Empty cargo has no phantom identity");check(!cargo.attach(7,28,0x80000000,1,0,box,tracks)&&!cargo.count,"Enemy tank cannot attach local cargo");check(!cargo.attach(7,28,0,0,0,box,tracks)&&!cargo.count,"Cargo requires original collectible flag");check(!cargo.attach(-1,28,0x80000000,0,0,box,tracks)&&!cargo.attach(7,9,0x80000000,0,0,box,tracks),"Invalid identity or unsupported resource class cannot enter cargo");
  for(int id=7;id<10;id++){check(cargo.attach(id,28,0x80000000,0,0,box,tracks),"Original cargo capacity admits each of three crates");check(cargo.count==id-6&&cargo.members[0].identity==id&&cargo.members[0].local.x==0&&cargo.members[0].local.y==0&&cargo.members[0].local.z==-95027/65536.0,"New cargo enters at the original rear tracks offset with fixed0x3333 clearance");for(int i=0;i<cargo.count;i++)check(cargo.members[i].identity==id-i&&cargo.members[i].local.y==i,"Older crates rise by actual adjoining bound heights");}
  const auto full=cargo.members;check(!cargo.attach(10,28,0x80000000,0,0,box,tracks)&&cargo.count==3&&cargo.members[0].identity==full[0].identity,"Fourth crate is refused without shifting attached cargo");check(!cargo.attach(8,28,0x80000000,0,0,box,tracks),"Repeated contact cannot duplicate a cargo identity");

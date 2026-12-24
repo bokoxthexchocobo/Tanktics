@@ -15,7 +15,7 @@ std::array<double,3> transformBirdVector(double x,double y,double z,int pitch,in
  const auto tilted=transformPartVector(x,y,z,pitch,0,roll);
  return transformPartVector(tilted[0],tilted[1],tilted[2],0,yaw,0);
 }
-struct PartMeshFace {int flags,color,texture,count;std::array<int,4> indices;std::array<std::array<int,2>,4> uv;uint8_t shadeRow=0,shadeBank=6;int owner=-1;};
+struct PartMeshFace {int flags,color,texture,count;std::array<int,4> indices;std::array<std::array<int,2>,4> uv;uint8_t shadeRow=0,shadeBank=6;int owner=-1;const std::vector<uint8_t>* textureOverride=nullptr;};
 struct PartMesh {int model;std::vector<PartVector> vertices;std::vector<PartMeshFace> faces;};
 struct PartMeshes {std::array<uint16_t,512> atan{};std::array<uint16_t,128> terrainAtan{};std::vector<std::vector<uint8_t>> textures;std::vector<PartMesh> parts;std::vector<uint8_t> damageShade,normalShade;};
 // FUN_0049a3c0 angular tail: rolling scales with horizontal speed / maxabs bound
@@ -51,7 +51,7 @@ inline PartAngularAngles updatePartAngular(const PartMeshes& meshes,int pitch,in
 }
 
 PartMeshes decodePartMeshes(const std::vector<uint8_t>& b,int expectedCount=7){
- if(expectedCount<=0||expectedCount>980||b.size()<20||b.size()>8*1024*1024||std::memcmp(b.data(),"TNPM",4)||le32(b.data()+4)!=1||le32(b.data()+8)!=uint32_t(expectedCount)||le32(b.data()+12)>32||le32(b.data()+16)!=512)throw std::runtime_error("Invalid part mesh header");
+ if(expectedCount<0||expectedCount>980||b.size()<20||b.size()>8*1024*1024||std::memcmp(b.data(),"TNPM",4)||le32(b.data()+4)!=1||le32(b.data()+8)!=uint32_t(expectedCount)||le32(b.data()+12)>32||le32(b.data()+16)!=512)throw std::runtime_error("Invalid part mesh header");
  size_t pos=20;auto integer=[&](){if(pos>b.size()||b.size()-pos<4)throw std::runtime_error("Truncated part mesh");int32_t n=int32_t(le32(b.data()+pos));pos+=4;return n;};PartMeshes out;
  if(b.size()-pos<1024)throw std::runtime_error("Truncated part angle table");for(auto& v:out.atan){v=uint16_t(b[pos]|(uint16_t(b[pos+1])<<8));pos+=2;if(v>4095)throw std::runtime_error("Invalid part angle table");}std::copy(out.atan.begin()+256,out.atan.begin()+384,out.terrainAtan.begin());
  for(uint32_t i=0;i<le32(b.data()+12);i++){if(b.size()-pos<65536)throw std::runtime_error("Truncated part texture");out.textures.emplace_back(b.begin()+pos,b.begin()+pos+65536);pos+=65536;}
@@ -63,16 +63,25 @@ PartMeshes decodePartMeshes(const std::vector<uint8_t>& b,int expectedCount=7){
 }
 PartMeshes loadPartMeshes(){std::ifstream f(std::string(SDL_GetBasePath())+"world-assets/training1-part-meshes.bin",std::ios::binary);if(!f)throw std::runtime_error("Missing part mesh cache; run build-world.ps1");return decodePartMeshes(std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{}));}
 struct PartMeshImage {ScenerySprite sprite;int x,y;};
-PartMeshImage rasterPartMeshGeometry(const PartMeshes& meshes,const PartMesh& mesh,int pitch,int yaw,int roll,PartVector scale={1,1,1},bool birdMode=false,int maxExtent=256,const PartRotation* matrix=nullptr,int damageRow=0,double clipY=-std::numeric_limits<double>::infinity(),std::vector<int>* owners=nullptr,const std::array<int,4>* viewport=nullptr){
+PartMeshImage rasterPartMeshGeometry(const PartMeshes& meshes,const PartMesh& mesh,int pitch,int yaw,int roll,PartVector scale={1,1,1},bool birdMode=false,int maxExtent=256,const PartRotation* matrix=nullptr,int damageRow=0,double clipY=-std::numeric_limits<double>::infinity(),std::vector<int>* owners=nullptr,const std::array<int,4>* viewport=nullptr,const std::array<std::vector<uint8_t>,8>* paletteBanks=nullptr){
  struct Vertex {double x,y,depth,u=0,v=0,height=0;};std::vector<Vertex> vertices;double minX=1e30,minY=1e30,maxX=-1e30,maxY=-1e30;
  for(const auto& v:mesh.vertices){std::array<double,3> r;if(matrix){const double point[]={v.x*scale.x,v.y*scale.y,v.z*scale.z};for(int row=0;row<3;row++){r[row]=0;for(int column=0;column<3;column++)r[row]+=(*matrix)[row][column]*point[column]/65536.0;}}else r=(birdMode?transformBirdVector:transformPartVector)(v.x*scale.x,v.y*scale.y,v.z*scale.z,pitch,yaw,roll);Vertex p{(r[0]-r[2])*24,(r[0]+r[2])*12-r[1]*(6*7.9289566e-05*65536),(r[0]+r[2])*156+r[1]*128};p.height=r[1];minX=std::min(minX,p.x);maxX=std::max(maxX,p.x);minY=std::min(minY,p.y);maxY=std::max(maxY,p.y);vertices.push_back(p);}
  int x=int(std::floor(minX)),y=int(std::floor(minY)),right=int(std::ceil(maxX))+1,bottom=int(std::ceil(maxY))+1;
  if(viewport){x=std::max(x,(*viewport)[0]);y=std::max(y,(*viewport)[1]);right=std::min(right,(*viewport)[2]);bottom=std::min(bottom,(*viewport)[3]);if(right<=x||bottom<=y){if(owners)owners->assign(1,-1);return {{1,1,{0},{0}},x,y};}}
- const int width=right-x,height=bottom-y;if(maxExtent<1||maxExtent>4096||width<=0||width>maxExtent||height<=0||height>maxExtent)throw std::runtime_error("Unsupported projected part mesh bounds");
+ const int width=right-x,height=bottom-y;if(maxExtent<1||maxExtent>4096||width<=0||width>maxExtent||height<=0||height>maxExtent){
+  const std::string error="Unsupported projected part mesh bounds: model="+std::to_string(mesh.model)+" size="+std::to_string(width)+"x"+std::to_string(height)+" limit="+std::to_string(maxExtent)+" angles="+std::to_string(pitch)+","+std::to_string(yaw)+","+std::to_string(roll);
+  // Keep the failing transform even when the frontend notice is too narrow.
+  // This exceptional-path journal does not alter geometry or allocation limits.
+  std::ofstream journal(std::string(SDL_GetBasePath())+"world-render-errors.log",std::ios::app);
+  journal<<error<<" scale="<<scale.x<<','<<scale.y<<','<<scale.z<<" vertices="<<mesh.vertices.size()<<" faces="<<mesh.faces.size()<<" clipY="<<clipY;
+  if(matrix){journal<<" matrix=";for(const auto& row:*matrix)for(int value:row)journal<<value<<',';}
+  if(viewport){journal<<" viewport=";for(int value:*viewport)journal<<value<<',';}journal<<'\n';
+  throw std::runtime_error(error);
+ }
  PartMeshImage out{{width,height,std::vector<uint8_t>(size_t(width)*height),std::vector<uint8_t>(size_t(width)*height)},x,y};std::vector<double> depths(size_t(width)*height,-std::numeric_limits<double>::infinity());if(owners)owners->assign(size_t(width)*height,-1);
  const auto edge=[](const Vertex& a,const Vertex& b,double px,double py){return (b.x-a.x)*(py-a.y)-(b.y-a.y)*(px-a.x);};
  auto triangle=[&](Vertex a,Vertex b,Vertex c,const PartMeshFace& face){double area=edge(a,b,c.x,c.y);if(area==0)return;if(area<0){std::swap(b,c);area=-area;}for(int py=std::max(y,int(std::floor(std::min({a.y,b.y,c.y}))));py<=std::min(y+height-1,int(std::ceil(std::max({a.y,b.y,c.y}))));py++)for(int px=std::max(x,int(std::floor(std::min({a.x,b.x,c.x}))));px<=std::min(x+width-1,int(std::ceil(std::max({a.x,b.x,c.x}))));px++){
-   const double wa=edge(b,c,px+.5,py+.5),wb=edge(c,a,px+.5,py+.5),wc=edge(a,b,px+.5,py+.5);if(wa<0||wb<0||wc<0)continue;const size_t at=size_t(py-y)*width+px-x;const double depth=(wa*a.depth+wb*b.depth+wc*c.depth)/area;if(depth<depths[at])continue;uint8_t color=uint8_t(face.color);if(face.flags&2){const int u=int(std::floor((wa*a.u+wb*b.u+wc*c.u)/area))&255,v=int(std::floor((wa*a.v+wb*b.v+wc*c.v)/area))&255;color=meshes.textures[face.texture][size_t(v)*256+u];}const int shadeRow=face.shadeRow?face.shadeRow:damageRow;if(shadeRow){const auto& table=face.shadeRow&&face.shadeBank==0?meshes.normalShade:meshes.damageShade;if(shadeRow<1||shadeRow>32||table.size()!=8192||(face.shadeRow&&face.shadeBank!=0&&face.shadeBank!=6))throw std::runtime_error("Unbound original shade row");color=table[size_t(shadeRow-1)*256+color];}out.sprite.pixels[at]=color;out.sprite.coverage[at]=1;depths[at]=depth;if(owners)(*owners)[at]=face.owner;
+   const double wa=edge(b,c,px+.5,py+.5),wb=edge(c,a,px+.5,py+.5),wc=edge(a,b,px+.5,py+.5);if(wa<0||wb<0||wc<0)continue;const size_t at=size_t(py-y)*width+px-x;const double depth=(wa*a.depth+wb*b.depth+wc*c.depth)/area;if(depth<depths[at])continue;uint8_t color=uint8_t(face.color);if(face.flags&2){const int u=int(std::floor((wa*a.u+wb*b.u+wc*c.u)/area))&255,v=int(std::floor((wa*a.v+wb*b.v+wc*c.v)/area))&255;color=(face.textureOverride?*face.textureOverride:meshes.textures[face.texture])[size_t(v)*256+u];}const int shadeRow=face.shadeRow?face.shadeRow:damageRow;if(shadeRow){const bool native=face.shadeRow&&paletteBanks;const auto& table=native?paletteBanks->at(face.shadeBank):face.shadeRow&&face.shadeBank==0?meshes.normalShade:meshes.damageShade;if(shadeRow<1||shadeRow>32||table.size()!=8192||(!native&&face.shadeRow&&face.shadeBank!=0&&face.shadeBank!=6))throw std::runtime_error("Unbound original shade row");color=table[size_t(shadeRow-1)*256+color];}out.sprite.pixels[at]=color;out.sprite.coverage[at]=1;depths[at]=depth;if(owners)(*owners)[at]=face.owner;
   }};
  //46a600/402000: clip transformed polygon vertices against the current
  // opaque-liquid plane. Preserve UV/depth at intersections; retain sprite
@@ -83,9 +92,9 @@ PartMeshImage rasterPartMeshGeometry(const PartMeshes& meshes,const PartMesh& me
 PartMeshImage rasterPartMesh(const PartMeshes& meshes,int id,int pitch,int yaw,int roll,PartVector scale={1,1,1},bool birdMode=false,int maxExtent=256,const PartRotation* matrix=nullptr,int damageRow=0,double clipY=-std::numeric_limits<double>::infinity()){return rasterPartMeshGeometry(meshes,meshes.parts.at(id),pitch,yaw,roll,scale,birdMode,maxExtent,matrix,damageRow,clipY);}
 // Share one face-depth buffer across articulated children. Texture indices
 // stay in the source bank; visual composition never changes collision bodies.
-struct CompoundMeshPart {int mesh;PartVector position;std::array<int,3> angles{};uint8_t shadeRow=0,shadeBank=6;int owner=-1;};
+struct CompoundMeshPart {int mesh;PartVector position;std::array<int,3> angles{};uint8_t shadeRow=0,shadeBank=6;int owner=-1;int32_t scaleY=65536;};
 PartMesh compoundPartMesh(const PartMeshes& meshes,const std::vector<CompoundMeshPart>& parts){
  if(parts.empty()||parts.size()>64)throw std::runtime_error("Invalid compound mesh members");PartMesh out{};out.model=-1;
- for(const auto& part:parts){const auto& mesh=meshes.parts.at(part.mesh);if(out.vertices.size()+mesh.vertices.size()>65536||out.faces.size()+mesh.faces.size()>65536)throw std::runtime_error("Compound mesh exceeds supported bounds");const int base=int(out.vertices.size());for(const auto& v:mesh.vertices){const auto r=transformPartVector(v.x,v.y,v.z,part.angles[0],part.angles[1],part.angles[2]);out.vertices.push_back({r[0]+part.position.x,r[1]+part.position.y,r[2]+part.position.z});}for(auto face:mesh.faces){face.owner=part.owner;if(part.shadeRow){face.shadeRow=part.shadeRow;face.shadeBank=part.shadeBank;}for(int i=0;i<face.count;i++)face.indices[i]+=base;out.faces.push_back(face);}}
+ for(const auto& part:parts){const auto& mesh=meshes.parts.at(part.mesh);if(out.vertices.size()+mesh.vertices.size()>65536||out.faces.size()+mesh.faces.size()>65536)throw std::runtime_error("Compound mesh exceeds supported bounds");const int base=int(out.vertices.size());for(const auto& v:mesh.vertices){const auto r=transformPartVector(v.x,v.y*(double(part.scaleY)/65536.0),v.z,part.angles[0],part.angles[1],part.angles[2]);out.vertices.push_back({r[0]+part.position.x,r[1]+part.position.y,r[2]+part.position.z});}for(auto face:mesh.faces){face.owner=part.owner;if(part.shadeRow){face.shadeRow=part.shadeRow;face.shadeBank=part.shadeBank;}for(int i=0;i<face.count;i++)face.indices[i]+=base;out.faces.push_back(face);}}
  return out;
 }

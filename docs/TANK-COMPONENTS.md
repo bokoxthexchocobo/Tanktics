@@ -97,3 +97,35 @@ Acceptance update (2026-10-19): the user confirmed in the original game that thr
 ## Persistent wrapper rank (2026-10-20, pending consolidated acceptance)
 
 Source wrapper status now has a lifetime independent from component/radar records. Post-mutation Components.groupChanged events preserve rank through refresh/deselection/radar replacement, reset it on successful engine/weapon addition and discard it on wrapper dissolution, death or reset. Shared damage cleanup also emits the dissolution event. Rebuilding with the same root ID starts fresh. AssemblyActivation.status exposes a snapshot; original source bytes and member health remain unchanged. The factory rank output uses normal armed crane/drop/contact delivery and the existing original rank marker styles. Source combat and complete temporary effects remain unfinished; see CRANE-GRABBING.md and PROGRESS.md. Training installs no source status callback.
+## Stone Age firing targets and accuracy audit (2026-11-11)
+
+Original485f20 resolves the addressed actor root or explicit point. A tank attack descriptor names its wrapper; it does not select a weapon/motor height as the launch destination. Native projectile owners already consumed this reference. Remaining older launch owners now use the same real reference/position provider through `SourceCombat::weaponTargetPoint`; their precise/ballistic arithmetic reuses recovered4a6510/4a6ad0.
+
+The original callback's fifth launch argument determines target jitter. Catapult1, boulder2, lava3, flame4/19, dart16, heavy18, mortar21 and electric27 pass precision1. Pebble8 passes precision0, consuming three resolved-target offsets in [-65536,65532]. Rapid20 has one muzzle-position draw followed by those three aim draws. Scatter9 retains seven original angular offsets with precision1, rather than a guessed random accuracy penalty. Guidance7 and sticky68 retain their distinct recovered native launch paths.
+
+The traced Standard/Tough global664040 and getter437920 lead to menu/save, health construction and display; no weapon-accuracy modifier was found in these Stone Age launch/caller paths. This does not claim an audit of every original subsystem. Rank, ownership, damage, cadence and health remain their own systems; no difficulty-specific aim multiplier has been invented.
+
+Focused normal-emission tests cover nine variants (2,3,8,16,18,20,21,27,64) in original Stone Age1–6 contexts:40 cases, friendly14/enemy26 and Standard20/Tough20. They place and restore an actual opposing authored/template tank within weapon range, resolve its original root reference and compare both launch position and velocity with recovered arithmetic. The original template constructor supplies a target where a course starts without an opposing built tank. These are automated regression fixtures, not extra playable scenes or controls. Remaining-era accuracy must be checked alongside each weapon's recovery/integration, including the Future5 weapon69 continuation.
+
+
+## Stone Age accuracy coverage extension (2026-11-12)
+
+A fresh source inventory across Stone Age1–6 and Training1–8 enumerated all active weapon parts; the training snapshot is cold-start only and does not include scripted constructor branches. The actual campaign launch matrix has44 cases across variants2,3,8,16,18,19,20,21,27,64, with friendly/enemy and Standard/Tough samples only where authored maps provide that owner. Special authored paths now have focused tests: weapon1 precise ballistic/catapult, flame4, guided7, sticky68; the dedicated Stone Age6 weapon9 firing gate remains430 checks. Variant4/7 appear loose at cold start; variant68 is mounted in Stone Age6. The combined focused test selector passed; no accuracy discrepancy was demonstrated in these Stone Age paths. This is source/test coverage, not a new normal-build installation or a user acceptance. Broader-era accuracy remains unfinished under TKT-154.
+## Later-era precision argument audit (2026-11-12)
+
+Exact REA decoded instructions from original game/tanktics.exe SHA256 efb9650fa28756d04a8d6cbbbd6844c5ad6b32b4dfffb8af6672aa96e83d4d10 establish the following helper arguments. These are source observations of precision policy, not proof of full normal-host muzzle geometry, owner/profile coverage or lifecycle.
+
+| Variant | Callback | Precision argument / shared helper | Normal host comparison |
+| --- | --- | --- | --- |
+| 32 | 420f50 | push1 at420f65, call4a63c0 at420f6d | Precise path consistent |
+| 48 | 4205c0 | push1 at4205d5, call4a63c0 at4205dd | Precise path consistent |
+| 66 | 4a74e0 | push1 at4a74f5, call4a63c0 at4a74fd | Precise path consistent |
+| 67 | 4a7550 | push1 at4a7562, call4a63c0 at4a756a | Precise path consistent |
+| 22 | 420470 | push0 at4204cc, call4a6980 at4204d3 | Ballistic spread consistent |
+| 36 | 4211d0 | push0 at4212a6, call4a6980 at4212ad | Ballistic spread consistent |
+| 38 | 421410 | push1 at421434, call4a6980 at421454 | Precise ballistic path consistent |
+| 70 | 4a7060 | push0 at4a7088, call4a6980 at4a70a4 | Ballistic spread consistent |
+| 65 | 4a70c0 | push1 at4a7150, call4a63c0 at4a7157 | Specialized guided target-reference path; no generic aim noise justified |
+| 69 | 4a71c0 | push0 at4a73cf, call4a6980 at4a73f1 | Five allocation attempts (counter5 at4a73a8), lifetime60 at4a7404 and angular rotation4b8110 at4a740a. Source connection implemented for Future5; validation pending, no installed claim. Projectile47 / sprite70, local(0,maxY-1999,maxZ-8000), headingf05 plus128 after each successful birth |
+
+Retained exact disassembly and float32 constants737280/745654.0625 resolve variant69 step128 (8388608 arithmetic>>16). Native programme400b flags14 has seven one-tick models872/873/874/875/874/873/872. REA on original SHAefb9650f confirms497160 default for47 calls4975a0 with death1/momentum1;48e000 type47 dispatches490cc0:47a630(4), applied-pose position,palette6009,sound4:32. Evidence batch ev_3377e5316282c05f91d4f1e41f19ce302835b06fadcae67120fe962f019d9f5d and direct490cc0/4975a0 decompilation,2026-11-12. Weapon69 is now connected to the ordinary host and passes59 Standard/Tough launch comparisons plus actualL22 natural drawing/retirement/sound checks. Future5 frontend admission and installation await real outcome validation. This does not complete TKT-154 ownership coverage or unfinished weapon65.

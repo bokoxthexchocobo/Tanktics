@@ -1,6 +1,7 @@
 #pragma once
 // Recovered coarse destination admission (43f2c0,4a2030..4a30c0,4a5010).
-// This policy is separate from the portable route planner and physical contact.
+// The coarse grid remains separate from portable routing/physical contact.
+// Its recovered liquid permissions are also shared by the bounded route planner.
 // Actor classification/reservations must be supplied by the native actor bridge;
 // portable collider kinds are not native actor classes.
 struct NativeNavigationPolicy {
@@ -140,6 +141,32 @@ struct NativeNavigationGrid {
   const int weight=(cell>>16)&15;
   if(weight&&(enemyControl||int(attachedWeight)+weight>3))return Admission::Capacity;
   return Admission::Accepted;
+ }
+};
+//485110 truncates signed fixed-point bounds before arithmetic-shifting the
+//integer coordinates by one. 4badc0 queries the resulting 64x64 root buckets.
+struct NativeMissionSpatialBounds {
+ static std::array<int,4> rectangle(int32_t x,int32_t z,const std::array<int32_t,4>& bounds){
+  auto result=NativeNavigationGrid::actorRectangle(x,z,bounds);
+  for(auto& n:result)n=n>=0?n/2:-int((int64_t(-n)+1)/2);
+  return result;
+ }
+ static bool contains(int32_t x,int32_t z,const std::array<int32_t,4>& bounds,int bucket){
+  if(bucket<0||bucket>=4096)return false;
+  const auto r=rectangle(x,z,bounds);const int bx=bucket&63,bz=bucket>>6;
+  return r[1]-r[0]<2&&r[3]-r[2]<2&&bx>=r[0]&&bx<=r[1]&&bz>=r[2]&&bz<=r[3];
+ }
+};
+//4bc120/4bc1f0: inclusive rectangle overlap uses the named actor itself,
+//applied XZ and original190/194/1a0/1a4 words. Preserve subtraction verbatim.
+struct NativeMissionRectangle {
+ static bool contains(int32_t x,int32_t z,const std::array<int32_t,6>& nominal,int x0,int z0,int x1,int z1){const auto fixed=[](int v){return int32_t(uint32_t(v)<<16);};const auto add=[](int32_t a,int32_t b){return int32_t(uint32_t(a)+uint32_t(b));};const auto sub=[](int32_t a,int32_t b){return int32_t(uint32_t(a)-uint32_t(b));};return fixed(x0)<=add(x,nominal[1])&&fixed(x1)>=sub(x,nominal[0])&&fixed(z0)<=add(z,nominal[5])&&fixed(z1)>=sub(z,nominal[4]);}
+};
+//4bc240: the applied named actor origin, with percent-unit radius. The Z
+//difference spills to float before its square; X remains a signed integer.
+struct NativeMissionProximity {
+ static bool contains(int32_t x,int32_t z,int targetX,int targetZ,int percent){
+  const auto fixed=[](int v){return int32_t(uint32_t(v)<<16);};const int32_t radius=nativeFloatCallInteger(static_cast<long double>(fixed(percent))*0.0099945068359375L);const int32_t limit=nativeFloatCallInteger(static_cast<long double>(radius)*radius/65536.0L);const int32_t dx=int32_t(uint32_t(x)-uint32_t(fixed(targetX))),dz=int32_t(uint32_t(z)-uint32_t(fixed(targetZ)));const float spilledZ=float(dz);const int32_t squareX=nativeFloatCallInteger(static_cast<long double>(dx)*dx/65536.0L),squareZ=nativeFloatCallInteger(static_cast<long double>(spilledZ)*spilledZ/65536.0L);return int32_t(uint32_t(squareX)+uint32_t(squareZ))<=limit;
  }
 };
 //4a3970/4a3110: local movement examines the new edge of a two-by-two

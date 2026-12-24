@@ -1,4 +1,15 @@
+## Original minimap keyboard zoom (2026-11-23)
+
+The original command dispatcher42d490 maps comma/period scan codes33/34 through42dbf0/42dc00 into46d040. Comma subtracts8192 and period adds8192 from the map scale, clamped65536..196608. The existing Minimap owner already implemented that crop and icon-scale range, but normal gameplay had no callers. The shared controlled, unpaused normal-host keyboard path now passes these two keys to that owner. This does not change world-camera zoom, selection, physics, or add mouse/controller/touch gestures. Hidden-sidebar input preserves the map scale for its return; paused input does not change it. Other sidebar-button behavior is not inferred from its artwork.
+
+Evidence: ev_07e7f809a14b141d874e2f25bad72865e295690fea919f833a0c45cb4bc8d53b (dispatcher), ev_12cf629c0082eb4f20145d194343b2c9316b50497eadb0309664086c8fbf707a / ev_23c62011bd4f121af926047a5319dd75af43610b402bc613185d9734af27ce3a (adapters), ev_870e6fa53849c97b8bd414e41b216734ee401085a1749c8ff1ffc7852012480d (scale mutation). Exact original efb9650f; excluded full records native-prototype/world-research/native-minimap-key-input-20261123.json. Actual normal Medieval1 host key-input course passed in2.417s on initial candidate, seven private files unchanged. Final build/install state is recorded in PROGRESS.md; this source result is not installation or human acceptance.
 # Gameplay sidebar reconstruction
+
+## Four-era panel-hidden borders (2026-11-11)
+
+The normal host selects STON, MEDI, MODN or FUTU artwork from the local player's era. Pressing T uses that era's four original BRDN strips instead of cropping PANL. The source rectangles are top0,0,640,8; bottom0,472,640,8; left0,8,8,464; right632,8,8,464. The 8-pixel frame leaves the ordinary world aperture intact.
+
+Generated `*-gameplay-border.bin` companions retain all source palette-index pixels and keep the existing TNSBv1/v2 sidebar caches unchanged for rollback compatibility. The approved widescreen extension preserves the original corner caps and side strips while repeating only the horizontal interior. This is a widescreen adaptation; the 640-pixel layout is the original artwork without that extension. Source checks independently compare all four eras against pinned archive offsets; native checks cover frame composition and the normal T/menu path.
 
 ## Current shared runtime (2026-10-22)
 
@@ -105,3 +116,50 @@ Shared blitting now validates horizontal spans as well as rows, including the mo
 ## Minimap entry recovered (2026-10-21)
 
 User requests the original viewport square and important-map-detail markers in both levels. New bounded static instructions identify41ad00 as the sidebar minimap pass: it checks448970, calls46d0b0 to prepare map texture crop, gets independent zoom via46d2b0, optionally clears screen8,8..144,144, draws the terrain polygon through46cfd0/43d520 and overlays markers via43a160.416660 calls this when its every-other-source-frame6433bc dirty request is set by425b70/416e60. This is not41d2xx background-window decoding,416d20 or43a230 (earlier wrong leads).46d040 changes map zoom in steps8192fixed, clamped65536..196608.43a160 calls ordered marker passes43ac90,43ac00,43ad00,43ab90,43aed0,43aab0,43a3d0. Exact projection/viewport outline, icon categories/palette/visibility and terrain source preparation remain unfinished; none is enabled in native yet. Continue with one shared minimap service for separate scene/mission loops after the requested crane shadow/cursor fixes. Original raw instructions remain in excluded local research.
+
+
+## Original HEALTH inspection drawing (2026-10-31)
+
+Recovered416ec0/4170e0 health bars now have a shared, read-only drawing implementation in GameplaySidebar. This is a dependency checkpoint on codex/sidebar-health-line, not activation of Tab or a playable HEALTH inspector. The installed normal executable remains22FB3CFB.
+
+- Source419e20/419e60/419ee0/419fa0 map positive signed health to HLTK width using truncating division by1024. Receiver30..33 use2048 after the original parent-health lookup; class34 uses the shipped61f530 double0.00009765625 followed by truncation. Unsupported actor classes refuse. Class9 variants other than0/4 draw zero width as in416ec0.
+- HLTK23 supplies x88/y251/width32/height3.41aae0 returns TWND13 height200: its extra stack arguments in the decompilation are NOT independent rectangle clamps. The normal640-mode tank rows therefore start at428 and step18; a single object starts426. The lower-resolution source branches retain spacing10/gap2. Source spans remain half-open through41b230.
+-4194c0/4195a0 use the actual624580/624588 palette tables, neutral4e/55, and single-object66/c1. The source foreign-style predicate halves only the trailing endpoint, not measured health. Missing component UIDffff retains the previous row width, including initial0. Overfull values and reversed/empty remainder spans retain source behavior. Host output validates every nonempty span before writing.
+- The output is transient draw geometry; live actor health, membership and ownership remain external canonical owners. This step creates no synthetic actors, inspection camera, health simulation, temporary controls or alternate demo.
+
+Fresh validation: warning-as-error syntax check, final warning-as-error O2 build and --world-self-test passed.24 new independent source/golden-pixel/admission checks passed beside375510 existing sidebar checks. Logs: native-prototype/world-research/sidebar-health-bars-self.{stdout,stderr}.txt (stderr empty). Retained original evidence: sidebar-health-inspection-evidence-20261031.json. No broader native integration matrix or manual playtest was rerun for this read-only renderer addition.
+
+Remaining normal-play integration: genuine current/previous inspected-object ownership (41a460 temporary hover restoration,41a4b0 non-tank inspection,41a3c0 ordered selection), native miniature-model context/projection and dynamic widget imagery, then factory-gated41aaf0 Tab switching in both scene loops. The retained native-enemy-hover-20261025.json already contains440560 and43fb20; reuse it rather than repeat analysis. Existing queue half-scale imagery is a historical portable approximation, not proof of the original HEALTH projection. Controller Tab wording/binding remains pending the user's answer; DpadDown currently means T/aperture, not Tab.
+
+Normal-level benchmark when complete: Training3, select/hover a tank or loose part and press Tab with a live Part-o-Matic; inspect actual part models and per-part health, then switch back to the real production queue. Until selection, models and both modes compose in normal play, this milestone is a verified dependency rather than completed integration.
+
+
+### Original miniature camera recovered (2026-10-31)
+
+NativeRendererView now implements46c8a0 directly, borrowing the genuine camera Y and reusing4059a0. Its640-mode first tank row at widget origin0,164 / size48x48 yields source eyeX1365332 and eyeZ425984. Four448a80 conversions truncate extended intermediates, whereas the y/24 product alone spills to double. This is independent of4227b0's float/nearest-even contract.
+
+During that integration, original4059a0 instructions proved the port had reversed the two projection branches. Source bit2 set is radius532920.75/extent0xad7a1; clear is1065841.5/0x15af42. Corrected shared matrices have independent literal-derived projection goldens. Full native matrix, world self-test and50 training lifecycle checks pass;11 new camera/profile checks. A projection-dependent pixel fixture now crops the actual quad rather than old fixed world coordinates; the source texture/blend kernel still receives an interior clipped rectangle.
+
+The original scratch-model preparation is46b4f0 ->46c800, distinct from queue46c290/46c760. The camera dependency is complete; model geometry/pixel submission, current/previous inspected identity, dynamic widgets and ordinary Tab binding remain before normal-level activation. Reuse the existing native polygon/lighting/queue/pixel owners, and preserve unresolved constructor history rather than inventing display defaults.
+
+
+### Original pixel composition and TBGC (2026-10-31)
+
+41b470 is now implemented over the original736x552 indexed framebuffer and TWND13 dimensions. It maps raw0 to opaque0x71,ff to keyed0, then casts offset shadows in the original x-major/y-minor order, excluding already-shadow-colored pixels. It preserves existing opaque targets and cannot recursively extend a newly cast shadow. It does not rasterize models or own their animation/state.
+
+STON TBGC DATA is at original0:0 resource226568, hex005c000500030000.41caad/41cab8/41cac3 read bytes1,3,5 only: palette92,offsetX5,offsetY3. The preparer writes those to a20-byte TNMS companion, training1-sidebar-miniature.bin. Existing TNSBv1/artwork bytes remain unchanged so the installed executable is compatible. The current loader accepts absent companion as unknown, and miniature composition refuses unknown style; it never invents default colors. Build-world prepares/copies both cache files. Generated caches remain ignored.
+
+Fresh validation:957 independent source/cache checks (172189 source pixels,28187 keyed zero texels),16 native composition/style/golden-pixel checks, retained11 camera/24 health-bar checks and50 training lifecycle checks pass. The old standalone capture flag is no longer routed by the combined frontend; its earlier test attempt timed out and is not an image-validation result. test-world-gameplay-sidebar.cjs now defaults to source/cache validation; --capture-executable PATH retains the independent BMP comparison for an explicitly compatible standalone target. Native drawing/composition runs through existing --world-self-test; no new game debug command or demo was added.
+
+Remaining: feed genuine scratch-model packets/pixels into this compositor, then current/previous inspected actor, dynamic widget state and ordinary Tab switching. This is not yet a normal-level HEALTH inspector.
+
+
+## Native production-preview integration (2026-11-01)
+
+Normal unified source scenes now use NativeSidebarModelPainter via FactorySidebar's native callback. The old half-scale icon adapter is skipped by that constructor path; it remains only for unbound historical artwork fixtures. This is ordinary level rendering, not a demo or new inspection command.
+
+The painter borrows the scene's original enabled-bank model/runtime/pixel data and reuses existing native vertex projection, source normal lighting, reverse face iteration, queue3 sorting and pixel kernels. It retains only source scratch matrix/vertices/queues/indexed output.46c380's18-pixel stepping feeds real FactoryOutput.model values; original467ae0 chooses small cached aliases. Radar leading faces use46ac60/46ac30 color0 on a draw-local copy.41b470 and TBGC then compose the complete widget, including inter-item shadows; shadows are not pre-baked per icon.
+
+LevelSimulation retains one native resource context for those assets. Later full native startup should reuse its prepared catalogs/view/pixels and finish the remaining actor/renderer owners; it is not yet a complete native world frame. No actor allocation, production mutation, RNG draw or extra update clock is introduced by the preview. Cached indexed output is invalidated by source model/primitive inputs, so ordinary queue changes and mutable model colors/flags are reflected.
+
+Fresh validation:49 native painter checks,9 actual StoneAge1 preview/state/pitch/cache checks,19 normal level/menu lifecycle checks and50 training lifecycle checks pass with warning-free O2. All three final stderr logs empty. The real source-level base capture refreshed2026-11-01T05:21:33Z was visually reviewed. Existing test diagnostics are separate from ordinary gameplay. Normal benchmark is StoneAge1L:0's left production list and its advance after an output. Manual native-game comparison is pending. HEALTH/Tab and inspected-actor binding remain the next integration step.
