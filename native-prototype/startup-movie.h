@@ -46,7 +46,15 @@ inline StartupResult playStartupMovie(SDL_Window*,SDL_Renderer* renderer,const s
 //40c1c0 native slots. Slot5 end.avi is absent from the supplied files.
 //Slot8 retains the supplied promotional clip; normal playable exit does not call it.
 inline const char* mediaMovieName(int id){static const char* clips[]={nullptr,"intro","dragon","heli","saucer","end","dmaman","inter","exit"};return id>=1&&id<=8?clips[id]:nullptr;}
-inline std::filesystem::path enhancedMoviePath(const std::filesystem::path& home,int id){const auto* name=mediaMovieName(id);if(!name)throw std::runtime_error("Unavailable original movie slot");return home.parent_path()/"game/media-enhanced/real-esrgan-1280x960"/(std::string(name)+".mp4");}
+inline std::filesystem::path enhancedMoviePath(const std::filesystem::path& home,int id){
+ const auto* name=mediaMovieName(id);
+ if(!name)throw std::runtime_error("Unavailable original movie slot");
+ const auto mp4=home.parent_path()/"game/media-enhanced/real-esrgan-1280x960"/(std::string(name)+".mp4");
+ if(std::filesystem::is_regular_file(mp4))return mp4;
+ const auto avi=home.parent_path()/"game/data/movies"/(std::string(name)+".avi");
+ if(std::filesystem::is_regular_file(avi))return avi;
+ return mp4;
+}
 // Interplay's supplied clip has17 black source rows at each edge of its240px
 // canvas. Trim those only for this requested fullscreen opening presentation.
 inline SDL_FRect openingMovieSource(int width,int height,int outputWidth,int outputHeight){
@@ -85,8 +93,12 @@ inline StartupResult playStartup(SDL_Window* window,SDL_Renderer* renderer,const
   const auto path=enhancedMoviePath(home,id);
   // Skip missing optional startup movies gracefully instead of failing startup.
   if(!std::filesystem::is_regular_file(path)){std::cerr<<"Startup movie unavailable: "<<path.filename().string()<<'\n';continue;}
-  const auto result=playEnhancedMovie(window,renderer,path,volume,displayEvent,&gamepads,id==7,backgroundTick);
-  if(result!=StartupResult::Finished)return result;
+  try{
+   const auto result=playEnhancedMovie(window,renderer,path,volume,displayEvent,&gamepads,id==7,backgroundTick);
+   if(result!=StartupResult::Finished)return result;
+  }catch(const std::exception& e){
+   std::cerr<<"Startup movie skipped ("<<path.filename().string()<<"): "<<e.what()<<'\n';
+  }
  }
  return StartupResult::Finished;
 }
