@@ -8,13 +8,13 @@ Tanktics is fully playable from start to finish on Windows and Android. Ongoing 
 
 ## Download
 
-**Windows:** [Download Tanktics-Windows.zip](https://github.com/MikuruSaori/Tanktics/releases/download/release-v0.6.0/Tanktics-Windows.zip), extract the entire ZIP into a writable folder, and open **Tanktics.exe**. Includes the game data, movies and music; no building or separate download is needed. Requires 64-bit Windows 10 or 11.
+**Windows:** [Download Tanktics-Windows-v0.2.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.2), extract the entire ZIP into a writable folder, and open **Tanktics.exe**. Includes the game data, movies and music; no building or separate download is needed. Requires 64-bit Windows 10 or 11.
 
 **Android:** [Download Tanktics-To-Go.apk](https://github.com/MikuruSaori/Tanktics/releases/download/release-v0.6.0/Tanktics-To-Go.apk) on your phone, open it and follow Android’s installation prompts. The APK includes all game data, movies and music. Requires Android 9 or newer and a 64-bit ARM device.
 
-**Already playing?** [Download the update](https://github.com/MikuruSaori/Tanktics/releases/tag/release-v0.6.0). Windows users should extract the small **Tanktics-Windows-Update.zip** into their installation’s **native-prototype/bin** folder after closing the game. Android users can install the new APK over the existing app; do not uninstall first. Your saves and settings are retained.
+**Already playing?** [Download the update](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.2). Windows users should extract the small **Tanktics-Windows-Update-v0.2.zip** into their installation’s **native-prototype/bin** folder after closing the game. Android users can install the new APK over the existing app; do not uninstall first. Your saves and settings are retained.
 
-Want to build from source? See the **[build guide](docs/BUILD.md)** for original game data, CD/ISO instructions and developer builds.
+Want to build from source? See the **[build guide](docs/BUILD.md)** for original game data, CD/ISO instructions and developer builds, or run `.\scripts\build-release.ps1 -Version 0.2 -InstallDeps` once `game/data/tankdata.bin` and `game/data/hstable` are in place.
 
 **Experimental co-op** supports campaign play on Windows and Android, with split-screen on Windows. See the [release notes](https://github.com/MikuruSaori/Tanktics/releases/tag/release-v0.6.0) for controls and setup.
 
@@ -26,8 +26,8 @@ Source for this release:
 
 | Platform | Source |
 | --- | --- |
-| Windows | [Windows 0.6 source](https://github.com/MikuruSaori/Tanktics/tree/windows-release-v0.6.0-mouse-fix) |
-| Android | [Android 0.6 source](https://github.com/MikuruSaori/Tanktics/tree/android-release-v0.6.0) |
+| Windows | [main](https://github.com/bokoxthexchocobo/Tanktics/tree/main) |
+| Android | [Tanktics](https://github.com/MikuruSaori/Tanktics/tree/android-release-v0.6.0) |
 
 For the source layout and developer references, see the [project map](docs/PROJECT-MAP.md).
 
@@ -46,6 +46,7 @@ Open **Options > New Stuff** from the main menu, or **New Stuff** while paused. 
 - **Smart Tanks** - Improves route planning, bottleneck waiting, and enemy patrol retaliation
 - **Live Menu Backdrop** - Shows roaming tanks and battles across the first two levels of each era behind the menus; turn it off for the original black background
 - **Thunderstorms** - Adds occasional rain, thunder and lightning, with changing skies and water dripping from tanks
+- **Custom Arsenal** - Adds new guns (Sheep-apult, Tesla Arc Coil, Magnet Repulsor Cannon, Sticky Tar Lobber), tank parts (Hover-Skirt Tracks, Overdrive Twin-Turbine Engine, Reactive Shield Cap, Scrap-Magnet Radar), and items (Part Duplicator Crate, Turbo Sheep Snack, EMP Beacon, Emergency Air-Drop Repair Kit)
 
 All are enabled by default except **Thunderstorms**.
 
