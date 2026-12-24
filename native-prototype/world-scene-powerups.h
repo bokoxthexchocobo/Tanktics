@@ -2,8 +2,23 @@
 struct PowerupArtwork {
  struct Program {int sequence=0,first=0,count=0,ticks=0,base=0;bool loop=false;};
  std::array<Program,12> programs{};Scenery art;
- int imageFrame(int subtype,int image)const{if(subtype<0||subtype>=12)return -1;const auto& p=programs[subtype];return image>=p.first&&image<p.first+p.count?p.base+image-p.first:-1;}
- int frame(int subtype,uint64_t elapsed)const{const auto& p=programs.at(subtype);return p.base+int((elapsed/uint64_t(p.ticks))%uint64_t(p.count));}
+ int imageFrame(int subtype,int image)const{
+  // Map Custom Arsenal powerup subtypes (12..13) onto valid 0..11 artwork slots
+  // while keeping negative or out-of-range subtypes safely rejected.
+  const int index=(subtype>=12&&subtype<=13)?(subtype%12):subtype;
+  if(index<0||index>=12)return -1;
+  const auto& p=programs[index];
+  return image>=p.first&&image<p.first+p.count?p.base+image-p.first:-1;
+ }
+ int frame(int subtype,uint64_t elapsed)const{
+  // Guard std::array<Program,12> against std::out_of_range ("array::at") when
+  // rendering Custom Arsenal powerups (subtypes 12..13) on the battlefield.
+  const int index=(subtype>=12&&subtype<=13)?(subtype%12):subtype;
+  if(index<0||index>=12)return 0;
+  const auto& p=programs[index];
+  if(p.ticks<=0||p.count<=0)return p.base;
+  return p.base+int((elapsed/uint64_t(p.ticks))%uint64_t(p.count));
+ }
 };
 PowerupArtwork decodePowerupArtwork(const std::vector<uint8_t>& b){
  if(b.size()<304||b.size()>1024*1024||std::memcmp(b.data(),"TNPA",4)||le32(b.data()+4)!=1||le32(b.data()+8)!=12||le32(b.data()+12)!=b.size()-304)throw std::runtime_error("Invalid powerup artwork companion");PowerupArtwork out;const int sequences[]={72,73,74,75,76,77,94,78,79,80,81,82},firsts[]={491,501,506,516,526,536,546,556,566,576,586,596};int frames=0;

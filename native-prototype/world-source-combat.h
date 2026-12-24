@@ -1192,7 +1192,8 @@ struct SourceCombat {
  //native constructor path. The normal host already owns pose/catalogue
  //inputs; it does not need the complete native frame to use this arithmetic.
  Shot weapon16Shot(int id,int target)const{
-  const auto& piece=components.pieces.at(id);if(!piece.active||piece.kind!=2||piece.variant!=16)throw std::runtime_error("Invalid weapon16 emitter");
+  // Allow both original weapon 16 and Custom Arsenal weapons mapped to template 16 (Repulsor Cannon).
+  const auto& piece=components.pieces.at(id);const bool template16=piece.variant==16||(CustomArsenal::isCustomWeapon(piece.variant)&&CustomArsenal::baseWeaponTemplateFor(piece.variant)==16);if(!piece.active||piece.kind!=2||!template16)throw std::runtime_error("Invalid weapon16 emitter");
   const auto applied=emitterApplied(id);
   const auto bounds=emitterNominalBounds(id);std::array<int32_t,3> point{};const bool resolved=weaponTargetPoint(target,point);
   const auto plan=NativePreciseProjectileLaunch::prepare(applied,{0,bounds[3],0x13333},resolved?&point:nullptr,data.types[11].bounds[4],catalog.definitions[11].field0,data.weapons[16].maximum,bounds[5]);

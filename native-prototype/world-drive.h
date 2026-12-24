@@ -136,7 +136,16 @@ struct TankDrive {
  // eventual arrival must not overwrite the latest request failure.
  void arrived(int group,double x,double z,double radius,DriveGoalRegion region={}){searches.erase(group);auto& o=orders[group];const bool actor=o.actor;const auto result=o.result==DrivePathResult::Failed?DrivePathResult::Failed:DrivePathResult::Reached;o={};o.actor=actor;o.result=result;o.x=x;o.z=z;o.arrivalRadius=radius;o.region=region;status="Destination area reached";}
  // Source4b23c0 full throttle. Readiness and geometry belong to the existing host.
- double compositionSpeed(const DriveStats& stats,int material)const{if(!stats.active||material<0||material>=5)return 0;const auto& part=c.pieces[stats.tracks];const auto& track=data.tracks.at(part.variant);int32_t value=0;if(!NativeTankDesiredSpeed::value(5,track.speed,part.performance,track.surfaces[material],stats.motorWeight,stats.weapons,uint8_t(stats.power),value))throw std::runtime_error("Unresolved native full-throttle speed");return value/65536.0;}
+ double compositionSpeed(const DriveStats& stats,int material)const{
+  if(!stats.active||material<0||material>=5||stats.tracks<0||size_t(stats.tracks)>=c.pieces.size())return 0;
+  const auto& part=c.pieces[stats.tracks];
+  // Defensive bounds check before indexing 25-entry std::array<DriveTrack,25>.
+  if(part.variant<0||size_t(part.variant)>=data.tracks.size())return 0;
+  const auto& track=data.tracks[part.variant];
+  int32_t value=0;
+  if(!NativeTankDesiredSpeed::value(5,track.speed,part.performance,track.surfaces[material],stats.motorWeight,stats.weapons,uint8_t(stats.power),value))throw std::runtime_error("Unresolved native full-throttle speed");
+  return value/65536.0;
+ }
  double maxSpeed(int group,double x,double z)const{
   int material=terrain(group).material(x,z);if(material<0||material>=5)return 0;if(planning&&planning->group==group)return planning->speeds[material];const auto s=orderStats(group);if(!s.active)return 0;
   // 4b23c0 at full throttle; 4b2570/25d0 count weapon and engine load.
