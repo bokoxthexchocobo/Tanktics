@@ -105,9 +105,8 @@ if ((Test-Path -LiteralPath $ManifestPath) -and (Test-Path -LiteralPath $HighSco
         Move-Item -LiteralPath $FullZip -Destination $VersionedFullZip -Force
     }
     $UpdateZip = Join-Path $Output 'Tanktics-Windows-Update.zip'
-    $VersionedUpdateZip = Join-Path $Output "Tanktics-Windows-Update-v$Version.zip"
     if (Test-Path -LiteralPath $UpdateZip) {
-        Move-Item -LiteralPath $UpdateZip -Destination $VersionedUpdateZip -Force
+        Remove-Item -LiteralPath $UpdateZip -Force
     }
     Write-Host "Release v$Version packaged at: $Output"
 } else {
