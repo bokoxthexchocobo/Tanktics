@@ -10,17 +10,17 @@
 // cloning/recoloring existing decoded meshes & sprites at load time.
 namespace CustomArsenal {
 
-// Custom Weapon variants (kind == 2, variants 70..73; original weapons occupy 0..69).
-inline constexpr int WeaponSheepapult     = 70;
-inline constexpr int WeaponTeslaCoil      = 71;
-inline constexpr int WeaponRepulsorCannon = 72;
-inline constexpr int WeaponTarLobber      = 73;
+// Custom Weapon variants (kind == 2, variants 76..79; original weapons occupy 0..70).
+inline constexpr int WeaponSheepapult     = 76;
+inline constexpr int WeaponTeslaCoil      = 77;
+inline constexpr int WeaponRepulsorCannon = 78;
+inline constexpr int WeaponTarLobber      = 79;
 
 // Custom Tank Part variants (unused slots in original catalogs).
-inline constexpr int TrackHoverSkirt      = 24; // kind == 0
-inline constexpr int EngineOverdrive      = 13; // kind == 1
-inline constexpr int EngineReactiveShield = 14; // kind == 1 (protective auxiliary engine/cap)
-inline constexpr int RadarScrapMagnet     = 4;  // kind == 3
+inline constexpr int TrackHoverSkirt      = 24; // kind == 0 (index 24 in 25-entry DriveData::tracks)
+inline constexpr int EngineOverdrive      = 12; // kind == 1 (index 12 in 14-entry DriveData::engines)
+inline constexpr int EngineReactiveShield = 13; // kind == 1 (index 13 in 14-entry DriveData::engines)
+inline constexpr int ModuleScrapMagnet    = 14; // kind == 1 (auxiliary scrap-magnet module; kind==3 is reserved for faction owner 0..3)
 
 // Custom Powerup Item subtypes (entityType == 20, subtypes 10..13; original subtypes 0..9).
 inline constexpr int ItemPartDuplicator   = 10;
@@ -129,7 +129,7 @@ inline bool hasOverdriveEngine(const ComponentsT& c, int group) {
     return false;
 }
 
-// Check if a tank stack has a Scrap-Magnet Radar.
+// Check if a tank stack has a Scrap-Magnet module.
 template <typename ComponentsT>
 inline bool hasScrapMagnetRadar(const ComponentsT& c, int group) {
     if (group < 0 || static_cast<size_t>(group) >= c.stacks.size()) {
@@ -140,7 +140,7 @@ inline bool hasScrapMagnetRadar(const ComponentsT& c, int group) {
             continue;
         }
         const auto& p = c.pieces[static_cast<size_t>(id)];
-        if (p.active && p.kind == 3 && p.variant == RadarScrapMagnet) {
+        if (p.active && p.kind == 1 && p.variant == ModuleScrapMagnet) {
             return true;
         }
     }
