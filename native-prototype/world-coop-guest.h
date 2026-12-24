@@ -2445,6 +2445,7 @@ inline bool applyCoopGuestPreference(TrainingSceneHost& host,CoopGuestCampaign& 
     case Panel::ToggleTankPartPushing:host.toggleTankPartPushing();break;
     case Panel::ToggleGroupSelection:host.toggleGroupSelection();break;
     case Panel::ToggleSmartTanks:host.toggleSmartTanks();break;
+    case Panel::ToggleCustomArsenal:host.toggleCustomArsenal();break;
     case Panel::ToggleMenuBackdrop:host.toggleMenuBackdrop();break;
     case Panel::ToggleThunderstorms:host.toggleThunderstorms();break;
     case Panel::ToggleFullscreen:host.toggleFullscreen();break;

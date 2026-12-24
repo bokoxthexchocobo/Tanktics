@@ -60,8 +60,18 @@ struct DriveOrder {DriveGoalRegion region;DrivePathResult result=DrivePathResult
 DriveStats tankComposition(const Components& c,const DriveData& data,int group,int held=-1){
   DriveStats s;if(group<0||group>=int(c.stacks.size())||c.stacks[group].empty())return s;
   for(int id:c.stacks[group]){const auto& p=c.pieces[id];if(!p.active||id==held)return s;if(p.kind==0&&id==c.stacks[group].front())s.tracks=id;if(p.kind==3)s.radar=id;
-   if(p.kind==1){s.power+=data.engines.at(p.variant);s.motorWeight=int32_t(uint32_t(s.motorWeight)+uint32_t(NativeTankDesiredSpeed::motorLoad(uint8_t(p.variant))));s.engineWeight=s.motorWeight/65536.0;}
-   if(p.kind==2){s.load+=data.weapons.at(p.variant);s.weapons++;}}
+   if(p.kind==1){
+    // Support both original catalog engines and Custom Arsenal engines (Overdrive / Reactive Shield).
+    const int engPower=size_t(p.variant)<data.engines.size()?data.engines[p.variant]:(p.variant==CustomArsenal::EngineOverdrive?12:4);
+    s.power+=engPower;
+    const int clampedVar=std::min<int>(p.variant,13);
+    s.motorWeight=int32_t(uint32_t(s.motorWeight)+uint32_t(NativeTankDesiredSpeed::motorLoad(uint8_t(clampedVar))));
+    s.engineWeight=s.motorWeight/65536.0;
+   }
+   if(p.kind==2){
+    const int weapLoad=size_t(p.variant)<data.weapons.size()?data.weapons[p.variant]:2;
+    s.load+=weapLoad;s.weapons++;
+   }}
   s.ready=s.radar>=0&&s.power>0&&s.power>=s.load;s.active=s.tracks>=0&&s.ready;return s;
  }
 DriveStats tankStats(const Components& c,const DriveData& data,int group,int held=-1){auto s=tankComposition(c,data,group,held);s.ready=s.ready&&c.pieces[s.radar].variant==0;s.active=s.active&&s.ready;return s;}

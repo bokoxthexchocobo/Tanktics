@@ -129,6 +129,7 @@ struct TrainingSceneHost {
  void toggleThunderstorms(){modernizations.thunderstorms=!modernizations.thunderstorms;changedModernizations();}
  void toggleMenuBackdrop(){modernizations.menuBackdrop=!modernizations.menuBackdrop;changedModernizations();}
  void toggleSmartTanks(){modernizations.smartTanks=!modernizations.smartTanks;changedModernizations();}
+ void toggleCustomArsenal(){modernizations.customArsenal=!modernizations.customArsenal;changedModernizations();}
  void toggleZoom(){modernizations.zoom=!modernizations.zoom;changedModernizations();}
  bool widescreen=false;int wideFormat=0;
  std::function<void(bool,int)> widescreenChanged{};

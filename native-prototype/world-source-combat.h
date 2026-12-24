@@ -1,5 +1,6 @@
 #pragma once
 #include "world-magnet-effects.h"
+#include "world-custom-arsenal.h"
 struct SourceWeapon {
  std::array<uint8_t,24> raw{};std::array<uint8_t,48> program{};
  int minimum=0,maximum=0,tolerance=0,turn=0,elevation=0;
@@ -66,7 +67,10 @@ Weapon16Assets decodeWeapon16(const std::vector<uint8_t>& bytes){if(bytes.size()
 // callback creates invisible type14 through4a12f0 with shared ignition and visuals.
 struct SourceWeaponRecipe {
  int projectile=-1;bool ready=false;
- static SourceWeaponRecipe lookup(int weapon){switch(weapon){case 2:return {2,true};case 3:return {3,true};case 27:return {22,true};case 64:return {53,true};case 4:return {4,true};case 8:return {8,true};case 16:return {11,true};case 19:return {14,true};case 20:return {15,true};case 21:return {16,true};case 18:return {13,true};default:return {};}}
+ static SourceWeaponRecipe lookup(int weapon){
+  if(CustomArsenal::isCustomWeapon(weapon))return lookup(CustomArsenal::baseWeaponTemplateFor(weapon));
+  switch(weapon){case 2:return {2,true};case 3:return {3,true};case 27:return {22,true};case 64:return {53,true};case 4:return {4,true};case 8:return {8,true};case 16:return {11,true};case 19:return {14,true};case 20:return {15,true};case 21:return {16,true};case 18:return {13,true};default:return {};}
+ }
 };
 std::vector<uint8_t> sourceCombatBytes(const char* suffix){std::ifstream f(std::string(SDL_GetBasePath())+"world-assets/shared-source-combat"+suffix,std::ios::binary);if(!f)throw std::runtime_error("Missing original source combat companion; run prepare-source-combat.cjs");return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});}
 void medievalWeaponModelCatalogueTests(){

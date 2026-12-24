@@ -128,6 +128,7 @@
     "native-prototype/world-factory-sidebar.h",
     "native-prototype/prepare-factory.cjs",
     "native-prototype/world-crane.h",
+    "native-prototype/world-custom-arsenal.h",
     "native-prototype/world-bird.h",
     "native-prototype/test-world-crane.cjs",
     "native-prototype/contact-terrain.cjs",
