@@ -345,6 +345,8 @@ struct SourceNativeNavigation {
  bool prepareSmartPlanningGrid(int group,const SourceNavigationSnapshot& snapshot,const NativeNavigationGrid& original,std::optional<NativeNavigationGrid>& out){
   if(!controller.smartTanksEnabled||controller.get(group).missionAssault||!sim.actorReady(group)||cursor(group).nativeRecovery||!snapshot.completeCurrent())return false;
   observeSmartGates(group);const auto& offers=cursor(group).gateOffers;out=original;out->clearActors();
+  const auto selfAt=sim.physics.position(sim.level.components.stacks[group].front());
+  const int selfX=int(std::floor(selfAt.x)),selfZ=int(std::floor(selfAt.z));
   SourcePlayerDestinationProfile profile;const bool pushParts=sim.tankPartPushing&&sourcePlayerDestinationProfile(sim,group,profile);
   const auto cohort=group<int(controller.states.size())?controller.states[group].cohort:nullptr;
   for(const auto& row:snapshot.actors){
@@ -367,8 +369,12 @@ struct SourceNativeNavigation {
    // makes every short-range firing destination unreachable. Local C checks
    // and real collisions still govern the final approach.
    const bool attackingFactory=row.state.nativeClass==13&&NativePhysicalLinks::same(row.handle,controller.get(group).active.actor);
-   if(!attackingFactory){if(mask&0x05000000u)mask|=0x08000000u;if(mask&0x50000000u)mask|=0x80000000u;}
-   const auto bounds=NativeNavigationGrid::actorRectangle(row.x,row.z,row.bounds);out->stampActor(bounds[0],bounds[1],bounds[2],bounds[3],mask);
+   const auto bounds=NativeNavigationGrid::actorRectangle(row.x,row.z,row.bounds);
+   // Never promote another tank's C footprint into D over the tank's own start
+   // neighborhood (e.g., shared drop pads), or it will be trapped at spawn.
+   const bool nearSelf=peer>=0&&bounds[0]<=selfX+1&&bounds[1]>=selfX-1&&bounds[2]<=selfZ+1&&bounds[3]>=selfZ-1;
+   if(!attackingFactory&&!nearSelf){if(mask&0x05000000u)mask|=0x08000000u;if(mask&0x50000000u)mask|=0x80000000u;}
+   out->stampActor(bounds[0],bounds[1],bounds[2],bounds[3],mask);
   }
   return true;
  }
@@ -407,7 +413,9 @@ struct SourceNativeNavigation {
  // Smart Tanks only ignores peers in a COPY used to classify the obstruction.
  // The actual route, reservations, terrain and physical collisions stay intact.
  bool movingPeerObstruction(int group,const SourceNavigationSnapshot& snapshot,const NativeNavigationGrid& original,const NativeLocalWaypoint::Result& witnesses,int track,int owner,int index,uint8_t weight,bool enemy)const{
-  if(!controller.smartTanksEnabled||enemy||owner!=sim.playerCarrier.owner||witnesses.clear())return false;
+  // Allow both friendly and enemy tanks to wait for moving same-owner peers
+  // instead of immediately failing routes out of shared spawn/choke points.
+  if(!controller.smartTanksEnabled||witnesses.clear())return false;
   std::vector<WorldActorLedger::Handle> moving;
   for(const auto& row:snapshot.actors){const int peer=sim.actorOwners.wrapperForActor(row.handle);if(peer<0||peer==group||!sim.actorReady(peer))continue;const auto* assembly=sim.activation.assembly(peer);if(!assembly||assembly->owner!=owner)continue;const auto& mode=sim.tanks[peer].modes;if((mode.flags&0x400u)&&!(mode.flags&0x10u)&&mode.desiredSpeed>0)moving.push_back(row.handle);}
   if(moving.empty())return false;const auto excluded=[&](auto actor){return std::any_of(moving.begin(),moving.end(),[&](auto peer){return NativePhysicalLinks::same(actor,peer);});};
@@ -473,7 +481,16 @@ struct SourceNativeNavigation {
   if(!(flags&0x400u)||!state.path)return;
   if(row->path.flags&8u)return;
   if(!(row->path.flags&2u))return;
-  if(!(row->path.flags&4u)){finish(group,state,false);return;}
+  if(!(row->path.flags&4u)){
+   // If Smart Tanks planning failed to solve, fall back once to the native grid
+   // so promoted C->D footprints can never make a reachable target unreachable.
+   if(controller.smartTanksEnabled&&!current.nativeRecovery){
+    current.nativeRecovery=true;++current.recoveries;paths.cancel(state.actor);controller.clearWaypoint(group);
+    if(!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart route fallback lost native motor owners");
+    flags=(flags&~0x1c00u)|0x210u;current.fresh=false;state.path=false;state.propulsionRoute=0;order.route.clear();order.speed=0;order.commanded=false;order.result=DrivePathResult::Pending;return;
+   }
+   finish(group,state,false);return;
+  }
   const auto composition=sim.drive.actorStats(group);if(!composition.active){finish(group,state,false);return;}
   if(flags&0x40u){
    //4b26a0/4b2320 reaches the active integer waypoint at half a unit.
