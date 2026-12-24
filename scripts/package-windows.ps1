@@ -61,8 +61,21 @@ function Write-Package([string]$Folder,[string[]]$Names,[string]$File){
  }
  Move-Item -LiteralPath $TempFile -Destination $File -Force
 }
+$ExtraGameFiles=@()
+foreach($RelDir in @('game/media-enhanced/real-esrgan-1280x960','game/data/audio/music','game/data/audio')){
+ $SrcDir=Join-Path $Runtime ($RelDir.Replace('/',[IO.Path]::DirectorySeparatorChar))
+ if(Test-Path -LiteralPath $SrcDir){
+  foreach($Item in (Get-ChildItem -LiteralPath $SrcDir -File)){
+   $RelPath="$RelDir/$($Item.Name)"
+   $DstPath=Join-Path $Full ($RelPath.Replace('/',[IO.Path]::DirectorySeparatorChar))
+   New-Item -ItemType Directory -Path (Split-Path -Parent $DstPath) -Force | Out-Null
+   Copy-Item -LiteralPath $Item.FullName -Destination $DstPath -Force
+   $ExtraGameFiles+=$RelPath
+  }
+ }
+}
 $BinaryFiles=@('tanktics-menu.exe','SDL3.dll','libc++.dll','libunwind.dll','SDL3-LICENSE.txt','LLVM-MinGW-LICENSE.txt')
-$FullFiles=@($Index.files.path)+@('game/data/hstable','Tanktics.exe','START-HERE.txt')+@($BinaryFiles | ForEach-Object {'native-prototype/bin/'+$_})
+$FullFiles=@($Index.files.path)+@('game/data/hstable','Tanktics.exe','START-HERE.txt')+$ExtraGameFiles+@($BinaryFiles | ForEach-Object {'native-prototype/bin/'+$_})
 Write-Package $Full $FullFiles (Join-Path $Output 'Tanktics-Windows.zip')
 Write-Package $Update ($BinaryFiles+@('UPDATE.txt')) (Join-Path $Output 'Tanktics-Windows-Update.zip')
 Get-FileHash -LiteralPath (Join-Path $Output 'Tanktics-Windows.zip'),(Join-Path $Output 'Tanktics-Windows-Update.zip') -Algorithm SHA256

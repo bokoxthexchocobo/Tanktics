@@ -461,9 +461,9 @@ struct SourceNativeNavigation {
  // target, arrival region, native steering, collisions, or another tank's AI.
  bool recoverStalledWaypoint(int group,SourceNativeCombat::State& state,int32_t distance){
   auto& current=cursor(group);auto& modes=sim.tanks[group].modes;auto& order=sim.drive.orders[group];const auto* root=sim.nativeTankContactPose(group);
-  const bool eligible=controller.smartTanksEnabled&&!sim.paused&&!state.missionAssault&&!current.nativeRecovery&&state.path&&root&&(modes.flags&0x40u)&&!(modes.flags&0x03000010u)&&modes.desiredSpeed>0&&order.nativePath&&order.result==DrivePathResult::Moving&&receiverHeadingError(uint16_t(root->pose.angles[1]),modes.desiredHeading)<=64;
+  const bool eligible=controller.smartTanksEnabled&&!sim.paused&&!state.missionAssault&&current.recoveries<3&&state.path&&root&&(modes.flags&0x40u)&&!(modes.flags&0x03000010u)&&modes.desiredSpeed>0&&order.nativePath&&order.result==DrivePathResult::Moving&&receiverHeadingError(uint16_t(root->pose.angles[1]),modes.desiredHeading)<=64;
   if(!current.progress.sample(sim.level.powerupTicks,order.routeVersion,distance,eligible))return false;
-  current.progress={};current.nativeRecovery=true;++current.recoveries;paths.cancel(state.actor);controller.clearWaypoint(group);
+  current.progress={};++current.recoveries;paths.cancel(state.actor);controller.clearWaypoint(group);
   if(!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart route recovery lost native motor owners");
   modes.flags=(modes.flags&~0x1c00u)|0x210u;current.fresh=false;state.path=false;state.propulsionRoute=0;order.route.clear();order.speed=0;order.commanded=false;order.result=DrivePathResult::Pending;return true;
  }
@@ -527,7 +527,10 @@ struct SourceNativeNavigation {
   if(!witnesses.clear()){
    if(groupArrivalBlocked(group,state,snapshot,grid,witnesses,track,owner,index,uint8_t(weight),enemy)){state.cohortSatisfied=true;finish(group,state,true);return;}
    if(smartGateObstruction(group,snapshot,grid,witnesses,track,owner,index,uint8_t(weight),enemy)){if(current.gateWait<40){if(!current.gateWait&&!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart gate wait lost motor owners");flags|=0x10u;++current.gateWait;++current.gateWaits;return;}current.gateSuppressed.insert(current.gateSuppressed.end(),current.gateOffers.begin(),current.gateOffers.end());current.gateOffers.clear();}
-   if(current.congestionWait<40&&movingPeerObstruction(group,snapshot,grid,witnesses,track,owner,index,uint8_t(weight),enemy)){if(!current.congestionWait&&!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart Tanks wait lost actual motor owners");flags|=0x10u;++current.congestionWait;++current.congestionWaits;return;}
+   if(movingPeerObstruction(group,snapshot,grid,witnesses,track,owner,index,uint8_t(weight),enemy)){
+    if(current.congestionWait<40){if(!current.congestionWait&&!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart Tanks wait lost actual motor owners");flags|=0x10u;++current.congestionWait;++current.congestionWaits;return;}
+    if(controller.smartTanksEnabled&&!state.missionAssault&&current.recoveries<3){++current.recoveries;current.congestionWait=0;paths.cancel(state.actor);controller.clearWaypoint(group);if(!sim.stopPlayableMovementMotors(group))throw std::runtime_error("Smart congestion reroute lost motor owners");flags=(flags&~0x1c00u)|0x210u;current.fresh=false;state.path=false;state.propulsionRoute=0;order.route.clear();order.speed=0;order.commanded=false;order.result=DrivePathResult::Pending;return;}
+   }
 
    if(flags&0xc00000u){const auto* root=sim.nativeTankContactPose(group);if(!root)throw std::runtime_error("Native arrival lost actual tank applied pose");if(current.arrival.blocked({root->pose.world[3],root->pose.world[11]},{row->path.x,row->path.z})){finish(group,state,true);return;}}
    if(size_t(current.node)==row->path.nodes.size()-2){finish(group,state,false);return;}

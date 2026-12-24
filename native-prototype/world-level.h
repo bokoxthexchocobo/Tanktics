@@ -856,7 +856,7 @@ struct LevelSimulation : CarrierControls, HoverIdentity {
  std::unique_ptr<CommandMarkers> contextMarkers;BodyTarget context;ContactVector cursorPoint;bool physicalControls=false,contextPending=false,contextKnown=false,attackHeld=false,attackPending=false,shiftPending=false;
  std::string nativeNavigationDiagnostic;
  bool pickupHighlightEnabled=true;WorldActorLedger::Handle pickupHoverActor;int pickupHoverBody=-1,pickupHoverSource=-1,pickupHoverObstacle=-1;
- bool customArsenalEnabled=true;std::vector<CustomArsenal::PieceExtension> customPieceState;
+ bool customArsenalEnabled=true;bool smartTanksEnabled=false;std::vector<CustomArsenal::PieceExtension> customPieceState;
  bool groupSelectionPreviewActive=false;std::vector<WorldActorLedger::Handle> groupSelectionPreviewActors;
  int hoveredEnemy=-1,hoverTicks=0,hoverPhase=0,friendlyHover=-1,friendlyHoverMode=-1;bool hoverVisitActive=false,shiftHeld=false;WorldActorLedger::Handle hoverActor;
  struct PendingLiquidDamage {DamagePacket packet{};bool active=false,native=false;};
@@ -1740,7 +1740,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
  }
  //40c990 creates cached-sprite powerups with476240 bounds and native mass,
  //not the flat polygon placeholder retained by the old output descriptor.
- bool bindNativePowerupOutput(FactoryOutput& output)const{if(output.type!=20)return true;constexpr int models[]{880,881,882,883,884,885,886,886,887,888,889,890};if(output.variant<0||output.variant>=12||output.model!=models[output.variant])return false;const auto found=sharedResourceBounds().find(output.model);if(found==sharedResourceBounds().end())return false;const int mass=sharedActorMasses().at(output.model);if(mass<=0)return false;output.contact={(0x40069c0fu&0xfff7ff7fu)|0x4a104u,mass,found->second};output.minY=found->second[2];output.maxY=found->second[3];return true;}
+  bool bindNativePowerupOutput(FactoryOutput& output)const{if(output.type!=20)return true;constexpr int models[]{880,881,882,883,884,885,886,886,887,888,889,890};if(customArsenalEnabled&&CustomArsenal::isCustomItem(output.variant)){if(std::find(std::begin(models),std::end(models),output.model)==std::end(models))return false;}else if(output.variant<0||output.variant>=12||output.model!=models[output.variant])return false;const auto found=sharedResourceBounds().find(output.model);if(found==sharedResourceBounds().end())return false;const int mass=sharedActorMasses().at(output.model);if(mass<=0)return false;output.contact={(0x40069c0fu&0xfff7ff7fu)|0x4a104u,mass,found->second};output.minY=found->second[2];output.maxY=found->second[3];return true;}
  int appendConstructedBody(FactoryOutput& d,ContactVector point,const LoadedLevel::GeneratedOrigin& origin,bool assemblyLock=true,WorldActorLedger::Handle reserved={}){if(!bindNativePowerupOutput(d))throw std::runtime_error("Runtime powerup lacks original constructor fields");const bool nativeWeapon=d.type==0&&d.kind==2&&playableWeaponConstructorsBound;const bool nativeComponent=d.type==0&&(nativeWeapon||nativeTemplateConstructionEnabled);if(nativeComponent&&(!nativeResources||(nativeWeapon&&playableWeaponConstructorOwner.lock()!=nativeResources->clockLifetime)))throw std::runtime_error("Expired runtime component constructor owner");if(nativeComponent&&(d.kind<0||d.kind>3))return -1;if(((d.type==20&&nativeResources&&nativeGraphicAnimationTick)||nativeComponent)&&(!nativeResources->graphics.available()||!nativeResources->graphicNodesReady(nativeResources->graphics)))return -1;const int id=int(level.components.pieces.size()),entity=int(level.data.entities.size()+level.generated.size());if(reserved.slot!=WorldActorLedger::Missing){if(!actors.valid(reserved)||actors.slots[reserved.slot].provenance.kind!=(d.type==0?ActorProvenance::Component:ActorProvenance::Powerup)||actors.slots[reserved.slot].provenance.source!=entity||actors.valid(actorOwners.body(id)))return -1;const int expected=d.type==0?0:20;if((actors.slots[reserved.slot].nativeClass>=0&&actors.slots[reserved.slot].nativeClass!=expected)||!actors.bindNativeMetadata(reserved,expected))return -1;actorOwners.bodies.resize(size_t(id+1));actorOwners.bodies[id]=reserved;}else if(!actorOwners.reserveOutput(id,entity,d.type))return -1;
   if(d.frames.empty())for(int yaw=0;yaw<4096;yaw+=256){const auto im=rasterPartMesh(level.meshes,d.mesh,0,yaw,0);const int sprite=int(level.scene.sprites.size());level.scene.sprites.push_back(im.sprite);level.components.artwork.sprites.resize(level.scene.sprites.size());level.components.artwork.sprites[sprite]=im.sprite;d.frames.push_back({sprite,im.x,im.y});}
   TankPiece part{};part.localFrames=true;part.animationBirth=level.powerupTicks;part.entityType=d.type;part.kind=d.kind;part.variant=d.variant;part.era=d.era;part.model=d.model;part.state=d.type==0?8|(d.era!=playerCarrier.era?16:0)|((assemblyLock&&d.kind)?1:0):0;part.nativeStateTicks=(part.state&16)?600:0;part.assemblyLockTicks=d.type==0&&d.kind&&assemblyLock?255:0;part.minY=d.minY;part.maxY=d.maxY;part.collisionMinY=d.contact.bounds[2];part.x=int(std::floor(point.x));part.z=int(std::floor(point.z));part.offsetX=point.x-part.x;part.offsetZ=point.z-part.z;part.y=point.y;part.sourceX=int(std::lround(point.x*65536));part.sourceY=int(std::lround(point.y*65536));part.sourceZ=int(std::lround(point.z*65536));part.frames=d.frames;if(d.type==0){part.shadowBounds=nominalShadowBounds(level.meshes.parts.at(d.mesh));part.hasShadowBounds=true;}part.health=d.type==0?initializeComponentHealth(healthData,d.model,d.era,playerCarrier.era,tough):initializeHealth(healthData,d.model);
@@ -1778,9 +1778,8 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   if(paused||group<0||group>=int(tanks.size())||!tanks[group].live||!tanks[group].deployment.active()||level.components.stacks[group].empty())return;const auto& members=level.components.stacks[group];const bool native=nativeTankPhysicalGroupOwned(group);auto* root=native?nativeTankContactPose(group):nullptr;if(native&&!root)throw std::runtime_error("Native deployment lost common root");const auto point=native?SourceCombat::worldPoint({root->pose.world[3],root->pose.world[7],root->pose.world[11]}):physics.position(members.front());int32_t velocity=int32_t(std::trunc(physics.states[group].velocity.y*65536));uint16_t yaw=native?uint16_t(root->pose.angles[1]):uint16_t(level.components.pieces[members.front()].spinYaw);
   if(tanks[group].deployment.descent(int32_t(std::trunc(point.y*65536)),physics.world.height(point.x,point.z),velocity,yaw)){physics.states[group].velocity.y=velocity/65536.0;if(native){auto angles=root->pose.angles;angles[1]=int16_t(yaw);NativeRootPoseUpdate::Decision rotate;rotate.action=NativeRootPoseUpdate::Rotate;if(!applyNativeTankContactPose(group,rotate,root->flags,root->pose.logicalPosition,angles))throw std::runtime_error("Native deployment lost original485510 yaw event");for(int id:members){auto& part=level.components.pieces[id];part.spinYaw=(int(yaw)-part.yaw-part.turn*256-part.localYaw)&4095;}}else for(int id:members)level.components.pieces[id].spinYaw=yaw&4095;}
  }
- int appendOutput(FactoryRuntime& f,const FactoryOrder& order,int queue){
+  int appendOutputDescriptor(FactoryRuntime& f,FactoryOutput& d,const FactoryOrder& order,int queue){
   if(f.phase!=FactoryRuntime::Live)return -1;
-  const int kind=order[1]==0?order[2]:-1,variant=order[1]==0?order[3]:order[2];auto found=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==order[1]&&d.kind==kind&&d.variant==variant;});if(found==factoryOutputs.end())throw std::runtime_error("Unsupported factory output descriptor");auto& d=*found;
   if(playableFactoryClassBound){
    if(!nativeResources)throw std::runtime_error("Factory ejection lost normal native resource owner");const int id=appendConstructedBody(d,{}, {f.source,queue,f.dispensed,order});if(id<0){f.status="No free actor slot for factory output";return -1;}const auto actor=actorOwners.body(id),factory=actorOwners.staticActor(f.source,1);
    if(!writeNativeBodyVelocity(id,{})||!ejectNativeFactoryOutput(*nativeResources,actor,factory)||!publishNativeIndependentPhysicalViews(actor))throw std::runtime_error("Factory output lost original native ejection admission");
@@ -1790,6 +1789,31 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   ContactObstacle probe{0,-1,{0,0,0},0,d.contact.bounds,d.contact.flags,d.contact.mass};bool clear=false;for(int i=0;i<128;i++){probe.position={int(std::lround(point.x*65536)),int(std::lround(point.y*65536)),int(std::lround(point.z*65536))};if(!physics.worldSweep(physics.box(probe),{},-1,true).hit){clear=true;break;}point.y+=2;}if(!clear){f.status="Output has no supported clear pose";return -1;}
   const int id=appendConstructedBody(d,point,{f.source,queue,f.dispensed,order});if(id<0){f.status="No free actor slot for factory output";return -1;}
   physics.random();const int yaw=(outlet.yaw+(physics.random()%3-1)*341)&4095;const auto velocity=transformPartVector(0,0,.5,0,yaw,0);physics.launch(id,{velocity[0],velocity[1],velocity[2]});if(order[1]==20&&playablePowerupCommonBound&&!preparePlayableIndependentBodyPose(actorOwners.body(id),false))throw std::runtime_error("Factory powerup lost emitted native pose and velocity handoff");f.dispensed++;f.status="Dispensed";const auto& origin=level.data.entities[f.source].source;worldSound(physics.sound,4,0x1d,origin[0]/65536.0,origin[1]/65536.0,origin[2]/65536.0);return id;
+ }
+ int appendOutput(FactoryRuntime& f,const FactoryOrder& order,int queue){
+  if(f.phase!=FactoryRuntime::Live)return -1;
+  const int kind=order[1]==0?order[2]:-1,variant=order[1]==0?order[3]:order[2];auto found=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==order[1]&&d.kind==kind&&d.variant==variant;});if(found==factoryOutputs.end())throw std::runtime_error("Unsupported factory output descriptor");
+  return appendOutputDescriptor(f,*found,order,queue);
+ }
+ int appendCustomArsenalBonusOutput(FactoryRuntime& f,int queue){
+  if(!customArsenalEnabled||f.phase!=FactoryRuntime::Live||f.owner!=playerCarrier.owner||actors.available()<4)return -1;
+  struct BonusSpec{int type,kind,variant;};
+  static constexpr std::array<BonusSpec,12> specs{{
+   {0,2,CustomArsenal::WeaponSheepapult},{0,2,CustomArsenal::WeaponTeslaCoil},{0,2,CustomArsenal::WeaponRepulsorCannon},{0,2,CustomArsenal::WeaponTarLobber},
+   {0,0,CustomArsenal::TrackHoverSkirt},{0,1,CustomArsenal::EngineOverdrive},{0,1,CustomArsenal::EngineReactiveShield},{0,3,CustomArsenal::RadarScrapMagnet},
+   {20,-1,CustomArsenal::ItemPartDuplicator},{20,-1,CustomArsenal::ItemTurboSheepSnack},{20,-1,CustomArsenal::ItemEmpBeacon},{20,-1,CustomArsenal::ItemAoeRepairKit}
+  }};
+  std::vector<std::pair<BonusSpec,const FactoryOutput*>> available;
+  for(const auto& spec:specs){
+   auto base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==spec.type&&d.kind==spec.kind;});
+   if(base!=factoryOutputs.end())available.push_back({spec,&*base});
+  }
+  if(available.empty())return -1;
+  const auto& chosen=available[size_t(physics.random()%available.size())];
+  FactoryOutput custom=*chosen.second;
+  custom.variant=chosen.first.variant;
+  const FactoryOrder order{0,uint8_t(chosen.first.type),uint8_t(chosen.first.type==0?chosen.first.kind:chosen.first.variant),uint8_t(chosen.first.type==0?chosen.first.variant:0)};
+  return appendOutputDescriptor(f,custom,order,queue);
  }
  void stepFactoryHighlights(){for(auto& f:factories)if(f.phase==FactoryRuntime::Live){for(int child=0;child<3;child++){auto& health=f.health.children[child];constexpr int subobjects[]{8,10,9};const auto actor=actorOwners.staticActor(f.source,subobjects[child]);NativeActorFeedbackAccess access;const bool native=nativeResources&&nativeActorFeedbackAccess(actor,access)&&access.compound&&access.health==&health;if(!native)health.flash.step();}int zone=-1;if(f.owner==playerCarrier.owner&&carrier.held>=0&&level.components.pieces[carrier.held].active){const auto p=physics.position(carrier.held);const ContactVector origin{f.base.position[0]/65536.0,f.base.position[1]/65536.0,f.base.position[2]/65536.0};zone=FactoryZoneHighlight::zone(p-origin,FactoryZoneHighlight::extent(physics.world.parts[carrier.held].bounds),FactoryZoneHighlight::extent(f.intake.bounds),FactoryZoneHighlight::extent(f.base.bounds));}if(!playableFactoryClassBound)f.zone.step(zone,int(level.powerupTicks*163)&4095,carrierInputTables.sine);}updateFactoryProjectileContacts();}
  // Attached workers and factory faces share one depth buffer, then split into
@@ -1836,7 +1860,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
  void stepFactoryProduction(FactoryRuntime& f){
   FactoryProduction next=f;const int queue=f.cursor;FactoryOrder order{};
   const bool produced=next.step(order);bool emitted=false;
-  if(produced){tankticsNativeProductionAttempts=uint16_t(tankticsNativeProductionAttempts+1);f.stock=next.stock;emitted=appendOutput(f,order,queue)>=0;}
+  if(produced){tankticsNativeProductionAttempts=uint16_t(tankticsNativeProductionAttempts+1);f.stock=next.stock;emitted=appendOutput(f,order,queue)>=0;if(emitted&&customArsenalEnabled&&f.owner==playerCarrier.owner&&f.dispensed>0&&(f.dispensed%3)==0)appendCustomArsenalBonusOutput(f,queue);}
   next.dispensed=f.dispensed;static_cast<FactoryProduction&>(f)=std::move(next);if(emitted)notifySidebarStock(f);
  }
  bool initializePlayableFactoryClass(){
@@ -1915,7 +1939,8 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
  PowerupRuntime* nativePowerupPrivate(WorldActorLedger::Handle actor){if(!actors.valid(actor)||actors.slots[actor.slot].nativeClass!=20)return nullptr;PowerupRuntime* out=nullptr;for(auto& item:powerups)if(item.nativeKnown&&NativePhysicalLinks::same(item.actor,actor)){if(out)return nullptr;if(item.piece>=0&&!NativePhysicalLinks::same(actorOwners.body(item.piece),actor))return nullptr;out=&item;}return out;}
  const PowerupRuntime* nativePowerupPrivate(WorldActorLedger::Handle actor)const{if(!actors.valid(actor)||actors.slots[actor.slot].nativeClass!=20)return nullptr;const PowerupRuntime* out=nullptr;for(const auto& item:powerups)if(item.nativeKnown&&NativePhysicalLinks::same(item.actor,actor)){if(out)return nullptr;if(item.piece>=0&&!NativePhysicalLinks::same(actorOwners.body(item.piece),actor))return nullptr;out=&item;}return out;}
  bool constructNativePowerupPrivate(WorldActorLedger::Handle actor,int piece,uint8_t subtype,uint8_t flags){
-  if(!actors.valid(actor)||actors.slots[actor.slot].nativeClass!=20||subtype>11)return false;if(piece>=0&&(piece>=int(level.components.pieces.size())||level.components.pieces[piece].entityType!=20||level.components.pieces[piece].variant!=subtype||!NativePhysicalLinks::same(actorOwners.body(piece),actor)))return false;PowerupRuntime fresh(piece,0);fresh.actor=actor;fresh.nativeKnown=true;fresh.flags=flags;fresh.subtype=subtype;for(auto& item:powerups)if(item.nativeKnown&&item.actor.slot==actor.slot){if(actors.valid(item.actor))return false;item=fresh;return true;}powerups.push_back(fresh);return true;
+  const bool validSubtype=subtype<=11||(customArsenalEnabled&&CustomArsenal::isCustomItem(subtype));
+  if(!actors.valid(actor)||actors.slots[actor.slot].nativeClass!=20||!validSubtype)return false;if(piece>=0&&(piece>=int(level.components.pieces.size())||level.components.pieces[piece].entityType!=20||level.components.pieces[piece].variant!=subtype||!NativePhysicalLinks::same(actorOwners.body(piece),actor)))return false;PowerupRuntime fresh(piece,0);fresh.actor=actor;fresh.nativeKnown=true;fresh.flags=flags;fresh.subtype=subtype;for(auto& item:powerups)if(item.nativeKnown&&item.actor.slot==actor.slot){if(actors.valid(item.actor))return false;item=fresh;return true;}powerups.push_back(fresh);return true;
  }
  void initializeNativePowerupPrivate(){for(const auto& source:level.scenePowerups){const auto actor=actorOwners.originalPowerupActor(source.offset);if(!actors.valid(actor)||!constructNativePowerupPrivate(actor,-1,uint8_t(source.subtype),uint8_t(source.privateFlags)))throw std::runtime_error("Original saved powerup private constructor unavailable");}}
  PowerupRuntime* powerup(int id){if(id<0)return nullptr;auto it=std::find_if(powerups.begin(),powerups.end(),[id](const auto& p){return p.piece==id;});return it==powerups.end()||(it->nativeKnown&&!actors.valid(it->actor))?nullptr:&*it;}
@@ -10950,7 +10975,29 @@ sounds.push_back(enabled);}}
   const int slot=tankTargets.find(group);if(slot<0)return -1;const auto& from=tankTargets.slots[slot];const auto point=SourceCombat::worldPoint({root->pose.world[3],root->pose.world[7],root->pose.world[11]});const int distance=SourceWeaponAim::range(point-from.position);
   return distance>from.minimum&&distance<from.maximum?SourceCombat::SceneTargetBase+finale.source:-1;
  }
- bool bindAcquisition(int group){const auto* a=activation.assembly(group);if(!a||!actorReady(group))return false;acquisition.resize(level.components.stacks.size());auto& controller=acquisition[group];controller.primary=[this,group](){const int target=tankTargets.primary(group);if(target>=0)return AcquisitionTarget{AcquisitionTarget::Tank,target};const int boss=automaticFinaleTarget(group);return boss<0?AcquisitionTarget{}:AcquisitionTarget{AcquisitionTarget::Scene,boss};};controller.sheep=[this,group](){return fallbackSheepTarget(group);};controller.part=[this,group](){return fallbackComponentTarget(group);};controller.alive=[this,group](AcquisitionTarget target){if(target.kind==AcquisitionTarget::Scene)return automaticFinaleTarget(group)==target.identity;return target.kind==AcquisitionTarget::Tank?target.identity<int(tanks.size())&&tanks[target.identity].live:target.identity<int(level.components.pieces.size())&&level.components.pieces[target.identity].active;};controller.reset=[this,group](){combat->cancelAutomatic(group);};controller.assign=[this,group](AcquisitionTarget target){const int body=target.kind==AcquisitionTarget::Tank?combat->targetMember(target.identity):target.identity;combat->command(group,body,true,true);};return true;}
+ int smartPrimaryTankTarget(int group)const{
+  const int slot=tankTargets.find(group);if(slot<0)return -1;const auto& from=tankTargets.slots[slot];
+  if(!from.ready||from.excluded)return -1;
+  int chosen=-1;double bestScore=std::numeric_limits<double>::max();
+  for(const auto& cand:tankTargets.slots){
+   if(cand.identity<0||cand.identity==group||cand.owner==255||cand.owner==from.owner||cand.excluded||!cand.ready)continue;
+   if(cand.identity>=int(level.components.stacks.size())||level.components.stacks[cand.identity].empty())continue;
+   const int dist=SourceWeaponAim::range(cand.position-from.position);
+   if(dist<=from.minimum||dist>=from.maximum)continue;
+   bool armed=false;int hp=0,maxHp=0;
+   for(int id:level.components.stacks[cand.identity]){
+    const auto& p=level.components.pieces[id];if(!p.active)continue;
+    if(p.kind==2)armed=true;
+    hp+=std::max(0,p.health.value);maxHp+=std::max(1,p.health.maximum);
+   }
+   const double hpFrac=maxHp>0?double(hp)/maxHp:1.0;
+   // Prioritize armed threats and wounded targets while keeping distance dominant.
+   const double score=double(dist)/65536.0-(armed?3.5:0.0)+(hpFrac*2.0);
+   if(score<bestScore){bestScore=score;chosen=cand.identity;}
+  }
+  return chosen;
+ }
+ bool bindAcquisition(int group){const auto* a=activation.assembly(group);if(!a||!actorReady(group))return false;acquisition.resize(level.components.stacks.size());auto& controller=acquisition[group];controller.primary=[this,group](){const int target=smartTanksEnabled?smartPrimaryTankTarget(group):tankTargets.primary(group);if(target>=0)return AcquisitionTarget{AcquisitionTarget::Tank,target};const int boss=automaticFinaleTarget(group);return boss<0?AcquisitionTarget{}:AcquisitionTarget{AcquisitionTarget::Scene,boss};};controller.sheep=[this,group](){return fallbackSheepTarget(group);};controller.part=[this,group](){return fallbackComponentTarget(group);};controller.alive=[this,group](AcquisitionTarget target){if(target.kind==AcquisitionTarget::Scene)return automaticFinaleTarget(group)==target.identity;return target.kind==AcquisitionTarget::Tank?target.identity<int(tanks.size())&&tanks[target.identity].live:target.identity<int(level.components.pieces.size())&&level.components.pieces[target.identity].active;};controller.reset=[this,group](){combat->cancelAutomatic(group);};controller.assign=[this,group](AcquisitionTarget target){const int body=target.kind==AcquisitionTarget::Tank?combat->targetMember(target.identity):target.identity;combat->command(group,body,true,true);};return true;}
  bool requestAcquisition(int group){refresh();if(!bindAcquisition(group))return false;acquisition[group].request(activation.assembly(group)->commandFlags);return true;}
  // Bounded idle/moving integration for the native wrapper actor phase. Explicit
  // attack/collection adapters are still separate; normal binding stays gated.
