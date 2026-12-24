@@ -3,17 +3,16 @@ struct PowerupArtwork {
  struct Program {int sequence=0,first=0,count=0,ticks=0,base=0;bool loop=false;};
  std::array<Program,12> programs{};Scenery art;
  int imageFrame(int subtype,int image)const{
-  // Map Custom Arsenal powerup subtypes (12..13) onto valid 0..11 artwork slots
-  // while keeping negative or out-of-range subtypes safely rejected.
-  const int index=(subtype>=12&&subtype<=13)?(subtype%12):subtype;
+  // Map Custom Arsenal powerup subtypes (10..13) onto clean 0..9 artwork slots.
+  const int index=(subtype>=10&&subtype<=13)?(subtype==10?0:subtype==11?4:subtype==12?8:5):subtype;
   if(index<0||index>=12)return -1;
   const auto& p=programs[index];
   return image>=p.first&&image<p.first+p.count?p.base+image-p.first:-1;
  }
  int frame(int subtype,uint64_t elapsed)const{
-  // Guard std::array<Program,12> against std::out_of_range ("array::at") when
-  // rendering Custom Arsenal powerups (subtypes 12..13) on the battlefield.
-  const int index=(subtype>=12&&subtype<=13)?(subtype%12):subtype;
+  // Map Custom Arsenal powerup subtypes (10..13) onto clean 0..9 artwork slots
+  // and guard std::array<Program,12> bounds.
+  const int index=(subtype>=10&&subtype<=13)?(subtype==10?0:subtype==11?4:subtype==12?8:5):subtype;
   if(index<0||index>=12)return 0;
   const auto& p=programs[index];
   if(p.ticks<=0||p.count<=0)return p.base;

@@ -36,6 +36,19 @@ inline bool isCustomItem(int subtype) {
     return subtype >= ItemPartDuplicator && subtype <= ItemAoeRepairKit;
 }
 
+// Map Custom Arsenal powerup subtypes (10..13) to clean, non-corrupted base
+// powerup artwork slots (0=Gear, 4=Bolt, 8=Star, 5=Cross) instead of unused
+// placeholder slices 10..11 in shared-powerup-art.bin.
+inline int basePowerupArtworkSlot(int subtype) {
+    switch (subtype) {
+        case ItemPartDuplicator:  return 0; // Gear icon
+        case ItemTurboSheepSnack: return 4; // Speed bolt icon
+        case ItemEmpBeacon:       return 8; // Star/EMP icon
+        case ItemAoeRepairKit:    return 5; // Cross/Repair icon
+        default:                  return subtype;
+    }
+}
+
 // Per-piece runtime state for custom part cooldowns and tar slow debuffs.
 struct PieceExtension {
     int reactiveCooldown = 0; // Ticks remaining until Reactive Shield Cap recharges
