@@ -1824,13 +1824,22 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   }};
   std::vector<std::pair<BonusSpec,const FactoryOutput*>> available;
   for(const auto& spec:specs){
-   auto base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==spec.type&&d.kind==spec.kind;});
+   const int targetVariant=spec.type==20?CustomArsenal::basePowerupArtworkSlot(spec.variant):-1;
+   auto base=targetVariant>=0?std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==spec.type&&d.kind==spec.kind&&d.variant==targetVariant;}):factoryOutputs.end();
+   if(base==factoryOutputs.end())base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==spec.type&&d.kind==spec.kind;});
    if(base!=factoryOutputs.end())available.push_back({spec,&*base});
   }
   if(available.empty())return -1;
   const auto& chosen=available[size_t(physics.random()%available.size())];
   FactoryOutput custom=*chosen.second;
   custom.variant=chosen.first.variant;
+  if(custom.type==20){
+   // Bind custom.model to the matching basePowerupArtworkSlot model so
+   // cachedSprites texture page and nativePowerupSpriteSequence never mismatch.
+   constexpr int models[]{880,881,882,883,884,885,886,886,887,888,889,890};
+   const int artSlot=CustomArsenal::basePowerupArtworkSlot(chosen.first.variant);
+   if(artSlot>=0&&artSlot<12)custom.model=models[artSlot];
+  }
   if(custom.type==0){
    // Cache styled Custom Arsenal meshes per (sourceMesh, variant) so repeated
    // factory drops reuse the same PartMesh & customNormals instead of growing
@@ -3524,8 +3533,31 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
    }
    const auto& routes=sharedNativeGraphicModels();if(record.model>=routes.entries.size())return fail("graphic model route",graphic);const auto packetOwner=[&](int queue,uint16_t slot){stage.graphicPacketOwners.push_back({queue,slot,graphic,stage.drawQueues->queues[queue].packets[slot]});};
    if(routes.entries[record.model].cached!=65535){
-    node.flags&=223u;node.knownFlags|=32u;NativeCachedSpriteResource primitive;
-    if(!applyNativeGraphicNodeSpriteFrame(stage,graphic,primitive)||emitNativeCachedGraphicPacket(stage,graphic,viewport,false,{},packetOwner)==CachedPacketUnresolved)return fail("cached graphic packet",graphic);
+    // Custom Arsenal items (10..13) render as 3D spinning sprites in
+    // renderNativeWorldObjectPixels instead of the 2D cached-sprite atlas.
+    bool customItemHandled=false;
+    if(customArsenalEnabled&&!replica&&record.kind==0&&actors.valid(record.owner)&&actors.slots[record.owner.slot].nativeClass==20){
+     const auto* item=nativePowerupPrivate(record.owner);
+     if(item&&CustomArsenal::isCustomItem(item->subtype)&&!level.customPowerupSpriteIndices[item->subtype-10].empty()){
+      auto& binding=stage.renderNodes->graphics[graphic.slot];
+      if(binding.screenKnown){
+       const auto& frames=level.customPowerupSpriteIndices[item->subtype-10];
+       const int body=actorOwners.bodyForActor(record.owner);
+       const uint64_t birth=(body>=0&&size_t(body)<level.components.pieces.size())?level.components.pieces[body].animationBirth:0;
+       const int spriteIdx=frames[size_t(((level.powerupTicks>=birth?level.powerupTicks-birth:0)/2)%frames.size())];
+       const auto& sprite=level.scene.sprites.at(spriteIdx);
+       const int left=int(binding.screen[0])-sprite.width/2,top=int(binding.screen[1])-(sprite.height+1)/2;
+       node.flags=(node.flags&223u)|0x10u;node.knownFlags|=48u;
+       node.bounds={int16_t(left),int16_t(left+sprite.width),int16_t(top),int16_t(top+sprite.height)};
+       node.boundsKnown=true;
+       customItemHandled=true;
+      }
+     }
+    }
+    if(!customItemHandled){
+     node.flags&=223u;node.knownFlags|=32u;NativeCachedSpriteResource primitive;
+     if(!applyNativeGraphicNodeSpriteFrame(stage,graphic,primitive)||emitNativeCachedGraphicPacket(stage,graphic,viewport,false,{},packetOwner)==CachedPacketUnresolved)return fail("cached graphic packet",graphic);
+    }
    }else{
     if(!applyNativeGraphicPrefixColor(stage,graphic))return fail("polygon prefix color",graphic);if(!replica&&(!normalRedraw||(!paused&&metadata.chromeDrawnTick!=level.powerupTicks))&&!stepNativeGraphicChrome(stage,graphic))return fail("polygon chrome",graphic);if(!replica&&!updateNativeGraphicLiquidClip(stage,graphic))return fail("polygon liquid clip",graphic);const char* polygonFailure=nullptr;if(emitNativeGraphicPolygonPackets(stage,graphic,viewport,false,{},packetOwner,&polygonFailure)==PolygonPacketUnresolved)return fail(polygonFailure?polygonFailure:"polygon face packets",graphic);
    }
@@ -3711,7 +3743,40 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   const auto services=nativeSurfaceDrawQueueServices(*stage,surface,pixels,
       [clipping](auto& out){if(!clipping->known)return false;out=clipping->pixelClip();return true;},
       pickup,{},32u*1024u*1024u,glow,crop);
-  if(!drainNativeDrawQueues(*stage,services))return failNativeGraphicFrame(context,failure,"normal world queue pixels");mark(3);
+  if(!drainNativeDrawQueues(*stage,services))return failNativeGraphicFrame(context,failure,"normal world queue pixels");
+  // Overlay 3D spinning Custom Arsenal items (10..13) onto the indexed surface.
+  if(customArsenalEnabled&&!replica){
+   const auto sc=stage->rendererClip->screenClip();
+   std::vector<NativeGraphicPool::Handle> itemOrder;
+   if(stage->graphics.activeOrder(itemOrder)){
+    for(const auto graphic:itemOrder){
+     const auto& record=stage->graphics.records[graphic.slot];
+     if(record.kind!=0||!actors.valid(record.owner)||actors.slots[record.owner.slot].nativeClass!=20)continue;
+     const auto* item=nativePowerupPrivate(record.owner);
+     if(!item||!CustomArsenal::isCustomItem(item->subtype)||level.customPowerupSpriteIndices[item->subtype-10].empty())continue;
+     const auto& binding=stage->renderNodes->graphics[graphic.slot];
+     const auto& node=stage->renderNodes->nodes[binding.node.slot];
+     if(!binding.screenKnown||!(node.knownFlags&0x10u)||!(node.flags&0x10u))continue;
+     const auto& frames=level.customPowerupSpriteIndices[item->subtype-10];
+     const int body=actorOwners.bodyForActor(record.owner);
+     const uint64_t birth=(body>=0&&size_t(body)<level.components.pieces.size())?level.components.pieces[body].animationBirth:0;
+     const int spriteIdx=frames[size_t(((level.powerupTicks>=birth?level.powerupTicks-birth:0)/2)%frames.size())];
+     const auto& sprite=level.scene.sprites.at(spriteIdx);
+     const int x0=int(binding.screen[0])-sprite.width/2,y0=int(binding.screen[1])-(sprite.height+1)/2;
+     for(int sy=0;sy<sprite.height;++sy){
+      const int dy=y0+sy;if(dy<sc.top||dy>=sc.bottom)continue;
+      const size_t dstRow=size_t(dy+36)*size_t(surface.pitch);
+      const size_t srcRow=size_t(sy)*size_t(sprite.width);
+      for(int sx=0;sx<sprite.width;++sx){
+       const int dx=x0+sx;if(dx<sc.left||dx>=sc.right)continue;
+       const size_t srcAt=srcRow+size_t(sx);
+       if(sprite.coverage[srcAt])(*pixels)[dstRow+size_t(dx+48)]=sprite.pixels[srcAt];
+      }
+     }
+    }
+   }
+  }
+  mark(3);
   if(replica){
    for(int row=0;row<height;++row)std::copy_n(pixels->data()+size_t(row+36)*surface.pitch+48,width,world.data()+size_t(row)*width);
    if(glow)for(int row=0;row<height;++row)std::copy_n(glow->data()+size_t(row+36)*surface.pitch+48,width,weatherEmission->data()+size_t(row)*width);
