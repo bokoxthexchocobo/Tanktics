@@ -2065,7 +2065,14 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
    }else if(subtype==CustomArsenal::ItemEmpBeacon){
     for(size_t g=0;g<level.components.stacks.size();g++){if(int(g)==target||level.components.stacks[g].empty()||g>=tanks.size()||!tanks[g].live)continue;const int r=tankComposition(level.components,drive.data,int(g)).radar;const int o=r>=0?level.components.pieces[r].variant:-1;if(casterOwner>=0&&o==casterOwner)continue;const auto otherPos=physics.position(level.components.stacks[g].front());if(std::hypot(otherPos.x-tankPoint.x,otherPos.z-tankPoint.z)<=10.0)requestTankRecovery(int(g),150);}
    }else if(subtype==CustomArsenal::ItemPartDuplicator){
-    const int top=level.components.stacks[target].back();
+    // Pick the topmost functional component (Weapon/Engine/Tracks, skipping
+    // Radar kind==3 because factories never carry Radar descriptors).
+    int top=-1;
+    for(auto it=level.components.stacks[target].rbegin();it!=level.components.stacks[target].rend();++it){
+     const int member=*it;
+     if(member>=0&&size_t(member)<level.components.pieces.size()&&level.components.pieces[member].active&&level.components.pieces[member].entityType==0&&level.components.pieces[member].kind!=3){top=member;break;}
+    }
+    if(top<0&&!level.components.stacks[target].empty())top=level.components.stacks[target].back();
     if(top>=0&&size_t(top)<level.components.pieces.size()&&level.components.pieces[top].active){
      auto& p=level.components.pieces[top];p.health.value=p.health.maximum;
      if(level.components.stacks[target].size()>1&&actors.available()>=4){
@@ -2082,6 +2089,8 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
        if(cloneId>=0){if(nativeResources){preparePlayableIndependentBodyPose(actorOwners.body(cloneId),false);writeNativeBodyVelocity(cloneId,SourceCombat::fixedPoint({0.15,0.25,0.15}));publishNativeIndependentPhysicalViews(actorOwners.body(cloneId));}else physics.launch(cloneId,{0.15,0.25,0.15});}
       }
      }
+     worldSound(physics.sound,4,0x52,tankPoint.x,tankPoint.y,tankPoint.z);
+     sidebarInspection.inspectionRefresh();
     }
    }
   }else if(subtype==1||subtype==11){repairAssemblyHealth(level.components,target);/*40d0e0 calls41a100 after restoring every model maximum.*/sidebarInspection.inspectionRefresh();if(subtype==11)tankStatus(target)->flags|=8u;}else if(subtype==2){if(tankStatus(target)->promote())promotionSound(target);}else{const int slot=subtype==4?0:subtype==0?1:2;if(!(tankStatus(target)->flags&(1<<slot)))spawnTankStatusEffect(target,slot,400);tankStatus(target)->apply(subtype);if(subtype==0)for(int member:level.components.stacks[target]){auto& part=level.components.pieces[member];if(part.entityType==0&&(part.kind==0||part.kind==2)&&part.performance==65536)part.performance=32768;}}return true;
