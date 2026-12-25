@@ -185,7 +185,7 @@ struct LoadedLevel {
  std::vector<ActorStartupEvent> actorStartup;
  std::vector<GeneratedOrigin> generated;
  std::vector<ScenePowerup> scenePowerups;
- PowerupArtwork powerupArtwork;SpriteEffectArtwork effectArtwork=loadSpriteEffects();GroundEffectArtwork groundArtwork=loadGroundEffects();ModelEffectAnimations effectModelArtwork=decodeModelEffectAnimations(modelEffectAnimationBytes());int powerupSpriteBase=-1;uint64_t powerupTicks=0;std::unordered_map<int,NativeSpriteImageView> nativePowerupImages;
+ PowerupArtwork powerupArtwork;std::array<std::vector<int>,4> customPowerupSpriteIndices{};SpriteEffectArtwork effectArtwork=loadSpriteEffects();GroundEffectArtwork groundArtwork=loadGroundEffects();ModelEffectAnimations effectModelArtwork=decodeModelEffectAnimations(modelEffectAnimationBytes());int powerupSpriteBase=-1;uint64_t powerupTicks=0;std::unordered_map<int,NativeSpriteImageView> nativePowerupImages;
  LevelDefinition def;World world;std::vector<Water> waters;Scenery scene;LevelData data;PartMeshes meshes;
  std::vector<int> entityAt;std::vector<SceneryInstance> poses;std::vector<int> focusable;std::vector<uint8_t> retiredSources;
  std::unordered_map<int,SceneryInstance> sceneOverrides;std::unordered_map<int,double> sourceDepthOverrides;
@@ -282,6 +282,12 @@ struct LoadedLevel {
   data.unresolved.erase(std::remove_if(data.unresolved.begin(),data.unresolved.end(),[](const auto& g){return g[0]==0x436f60;}),data.unresolved.end());
  }
  SceneryInstance powerupPose(int subtype,ContactVector position,uint64_t birth,int source=-1)const{
+  if(CustomArsenal::isCustomItem(subtype)&&!customPowerupSpriteIndices[subtype-10].empty()){
+   const auto& frames=customPowerupSpriteIndices[subtype-10];
+   const int spriteIdx=frames[size_t(((powerupTicks>=birth?powerupTicks-birth:0)/2)%frames.size())];
+   const auto& sprite=scene.sprites.at(spriteIdx);
+   return {int(std::trunc((position.x-position.z)*24+(def.dimension-1)*24+48))-sprite.width/2,int(std::trunc((position.x+position.z)*12+234-position.y*(6*7.9289566e-05*65536)))-(sprite.height+1)/2,spriteIdx};
+  }
   int frame=powerupArtwork.frame(subtype,powerupTicks>=birth?powerupTicks-birth:0);const auto native=nativePowerupImages.find(source);if(native!=nativePowerupImages.end()&&!native->second.owner.expired()){if(native->second.family!=subtype||(frame=powerupArtwork.imageFrame(subtype,native->second.image))<0)throw std::runtime_error("Invalid bound powerup sprite image");if(!native->second.visible)return {-1,-1,-1};}const auto& sprite=powerupArtwork.art.sprites.at(frame);
   return {int(std::trunc((position.x-position.z)*24+(def.dimension-1)*24+48))-sprite.width/2,int(std::trunc((position.x+position.z)*12+234-position.y*(6*7.9289566e-05*65536)))-(sprite.height+1)/2,powerupSpriteBase+frame};
  }
@@ -1798,6 +1804,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
  int enginePowerForVariant(int variant)const{return (variant>=0&&size_t(variant)<drive.data.engines.size())?int(drive.data.engines[variant]):(variant==CustomArsenal::ModuleScrapMagnet?4:0);}
  bool validEngineVariant(int variant)const{return (variant>=0&&variant<int(drive.data.engines.size()))||(customArsenalEnabled&&variant==CustomArsenal::ModuleScrapMagnet);}
  void installCustomArsenalCatalogs(){
+  drive.data.tracks[CustomArsenal::TrackHoverSkirt].flags|=3u;
   drive.data.engines[CustomArsenal::EngineOverdrive]=12;
   drive.data.engines[CustomArsenal::EngineReactiveShield]=4;
   for(int w=CustomArsenal::WeaponSheepapult;w<=CustomArsenal::WeaponTarLobber;++w){
@@ -1805,6 +1812,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
    const int base=CustomArsenal::baseWeaponTemplateFor(w);
    if(combat&&base>=0&&size_t(base)<combat->data.weapons.size())combat->data.weapons[w]=combat->data.weapons[base];
   }
+  CustomArsenal::buildCustomPowerupSprites(level.world.palette,level.scene.sprites,level.components.artwork.sprites,level.customPowerupSpriteIndices);
  }
  int appendCustomArsenalBonusOutput(FactoryRuntime& f,int queue){
   if(!customArsenalEnabled||f.phase!=FactoryRuntime::Live||f.owner!=playerCarrier.owner||actors.available()<4)return -1;
@@ -1824,8 +1832,18 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   FactoryOutput custom=*chosen.second;
   custom.variant=chosen.first.variant;
   if(custom.type==0){
-   const int shift=chosen.first.variant==CustomArsenal::WeaponSheepapult?32:chosen.first.variant==CustomArsenal::WeaponTeslaCoil?64:chosen.first.variant==CustomArsenal::WeaponRepulsorCannon?96:chosen.first.variant==CustomArsenal::WeaponTarLobber?128:chosen.first.variant==CustomArsenal::TrackHoverSkirt?48:chosen.first.variant==CustomArsenal::EngineOverdrive?80:chosen.first.variant==CustomArsenal::EngineReactiveShield?112:144;
-   custom.mesh=CustomArsenal::cloneTintedMesh(level.meshes,custom.mesh,shift);
+   float rm=1.f,gm=1.f,bm=1.f,ra=0.f,ga=0.f,ba=0.f;
+   switch(chosen.first.variant){
+    case CustomArsenal::WeaponSheepapult:     rm=1.25f;gm=1.10f;bm=0.55f;ra=25.f;ga=15.f;break; // Gold/wool
+    case CustomArsenal::WeaponTeslaCoil:      rm=0.55f;gm=1.15f;bm=1.35f;ga=15.f;ba=35.f;break; // Electric cyan
+    case CustomArsenal::WeaponRepulsorCannon: rm=1.30f;gm=0.55f;bm=0.85f;ra=30.f;ba=15.f;break; // Magenta/crimson
+    case CustomArsenal::WeaponTarLobber:      rm=0.65f;gm=0.50f;bm=0.85f;ba=15.f;break;          // Dark tar-purple
+    case CustomArsenal::TrackHoverSkirt:      rm=0.55f;gm=1.20f;bm=1.10f;ga=15.f;ba=15.f;break; // Hover-teal
+    case CustomArsenal::EngineOverdrive:      rm=1.35f;gm=0.70f;bm=0.45f;ra=35.f;break;          // Hot orange
+    case CustomArsenal::EngineReactiveShield: rm=0.60f;gm=0.95f;bm=1.35f;ba=30.f;break;          // Shield blue
+    default:                                  rm=0.95f;gm=0.65f;bm=1.25f;ra=10.f;ba=25.f;break; // Magnet violet
+   }
+   custom.mesh=CustomArsenal::cloneRecoloredMesh(level.meshes,custom.mesh,level.world.palette,rm,gm,bm,ra,ga,ba);
    custom.frames.clear();
   }
   const FactoryOrder order{0,uint8_t(chosen.first.type),uint8_t(chosen.first.type==0?chosen.first.kind:chosen.first.variant),uint8_t(chosen.first.type==0?chosen.first.variant:0)};
@@ -2011,16 +2029,32 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   ContactVector point;if(plan.native){const auto* pose=nativeBodyContactPose(plan.actor);if(!pose)return false;point=SourceCombat::worldPoint(pose->pose.logicalPosition);}else point=physics.position(id);if(subtype==0||subtype==1||subtype==4||subtype==8||subtype==11||(customArsenalEnabled&&CustomArsenal::isCustomItem(subtype)))worldSound(physics.sound,4,0x56,point.x,point.y,point.z);const bool queued=plan.native&&nativePowerupRemovalQueued(id);if(emitPlayablePowerupDelivery(id)<0||(!queued&&!physics.retireSingleton(id)))throw std::runtime_error("Lost admitted original powerup delivery");if(plan.native)nativeBodyContactPoses[plan.actor.slot].flags|=0x10u;
   if(subtype==7){for(int member:level.components.stacks[target]){NativeTemporaryArmor::grant(level.components.pieces[member].health,level.components.pieces[member].state,NativeTemporaryArmor::ShieldAmount);if(!playableShieldChrome(member,0))throw std::runtime_error("Lost admitted shield chrome");}const auto tankPoint=physics.position(level.components.stacks[target].front());worldSound(physics.sound,4,0x52,tankPoint.x,tankPoint.y,tankPoint.z);}else if(customArsenalEnabled&&CustomArsenal::isCustomItem(subtype)){
    const auto tankPoint=physics.position(level.components.stacks[target].front());
+   const int casterRadar=tankComposition(level.components,drive.data,target).radar;
+   const int casterOwner=casterRadar>=0?level.components.pieces[casterRadar].variant:-1;
    if(subtype==CustomArsenal::ItemAoeRepairKit){
-    for(size_t g=0;g<level.components.stacks.size();g++){if(level.components.stacks[g].empty())continue;const auto otherPos=physics.position(level.components.stacks[g].front());if(std::hypot(otherPos.x-tankPoint.x,otherPos.z-tankPoint.z)<=7.0&&repairableAssembly(level.components,int(g)))repairAssemblyHealth(level.components,int(g));}
+    for(size_t g=0;g<level.components.stacks.size();g++){if(level.components.stacks[g].empty())continue;const int r=tankComposition(level.components,drive.data,int(g)).radar;const int o=r>=0?level.components.pieces[r].variant:-1;if(casterOwner>=0&&o>=0&&o!=casterOwner)continue;const auto otherPos=physics.position(level.components.stacks[g].front());if(std::hypot(otherPos.x-tankPoint.x,otherPos.z-tankPoint.z)<=9.0&&repairableAssembly(level.components,int(g)))repairAssemblyHealth(level.components,int(g));}
+    worldSound(physics.sound,4,0x52,tankPoint.x,tankPoint.y,tankPoint.z);
     sidebarInspection.inspectionRefresh();
    }else if(subtype==CustomArsenal::ItemTurboSheepSnack){
-    for(auto& f:factories)if(f.phase==FactoryRuntime::Live)f.boost();
+    for(auto& f:factories)if(f.phase==FactoryRuntime::Live&&(casterOwner<0||f.owner==casterOwner)){f.boost();f.credit(2);f.progress=std::max<uint16_t>(f.progress,380);}
    }else if(subtype==CustomArsenal::ItemEmpBeacon){
-    for(size_t g=0;g<level.components.stacks.size();g++){if(int(g)==target||level.components.stacks[g].empty()||g>=tanks.size()||!tanks[g].live)continue;const auto otherPos=physics.position(level.components.stacks[g].front());if(std::hypot(otherPos.x-tankPoint.x,otherPos.z-tankPoint.z)<=8.0)requestTankRecovery(int(g),120);}
+    for(size_t g=0;g<level.components.stacks.size();g++){if(int(g)==target||level.components.stacks[g].empty()||g>=tanks.size()||!tanks[g].live)continue;const int r=tankComposition(level.components,drive.data,int(g)).radar;const int o=r>=0?level.components.pieces[r].variant:-1;if(casterOwner>=0&&o==casterOwner)continue;const auto otherPos=physics.position(level.components.stacks[g].front());if(std::hypot(otherPos.x-tankPoint.x,otherPos.z-tankPoint.z)<=10.0)requestTankRecovery(int(g),150);}
    }else if(subtype==CustomArsenal::ItemPartDuplicator){
     const int top=level.components.stacks[target].back();
-    if(top>=0&&size_t(top)<level.components.pieces.size()&&level.components.pieces[top].active){auto& p=level.components.pieces[top];p.health.value=p.health.maximum;}
+    if(top>=0&&size_t(top)<level.components.pieces.size()&&level.components.pieces[top].active){
+     auto& p=level.components.pieces[top];p.health.value=p.health.maximum;
+     if(level.components.stacks[target].size()>1&&actors.available()>=4){
+      auto base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==0&&d.kind==p.kind&&d.variant==p.variant;});
+      if(base==factoryOutputs.end())base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==0&&d.kind==p.kind;});
+      if(base!=factoryOutputs.end()){
+       FactoryOutput dup=*base;dup.variant=p.variant;dup.mesh=level.componentMeshes.at(top);dup.model=p.model;dup.frames.clear();
+       const FactoryOrder order{0,0,uint8_t(p.kind),uint8_t(p.variant)};
+       const ContactVector spawnAt{tankPoint.x+1.5,tankPoint.y+1.0,tankPoint.z+1.5};
+       const int cloneId=appendConstructedBody(dup,spawnAt,{-1,-1,uint64_t(level.powerupTicks),order});
+       if(cloneId>=0)physics.launch(cloneId,{0.15,0.25,0.15});
+      }
+     }
+    }
    }
   }else if(subtype==1||subtype==11){repairAssemblyHealth(level.components,target);/*40d0e0 calls41a100 after restoring every model maximum.*/sidebarInspection.inspectionRefresh();if(subtype==11)tankStatus(target)->flags|=8u;}else if(subtype==2){if(tankStatus(target)->promote())promotionSound(target);}else{const int slot=subtype==4?0:subtype==0?1:2;if(!(tankStatus(target)->flags&(1<<slot)))spawnTankStatusEffect(target,slot,400);tankStatus(target)->apply(subtype);if(subtype==0)for(int member:level.components.stacks[target]){auto& part=level.components.pieces[member];if(part.entityType==0&&(part.kind==0||part.kind==2)&&part.performance==65536)part.performance=32768;}}return true;
  }
