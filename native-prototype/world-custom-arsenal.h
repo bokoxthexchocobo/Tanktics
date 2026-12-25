@@ -81,108 +81,165 @@ inline uint8_t nearestPaletteColor(const std::vector<uint32_t>& palette, int r, 
     return best;
 }
 
-// Palette-remap a cloned PartMesh in RGB space so custom parts/guns are visually
-// distinct and cleanly shaded without hitting unrelated/corrupted palette rows.
-inline int cloneRecoloredMesh(
+// Append an axis-aligned 3D box to a PartMesh with directional shading colors.
+inline void addShadedBox(
+    PartMesh& mesh,
+    double x0, double y0, double z0,
+    double x1, double y1, double z1,
+    uint8_t topCol, uint8_t frontCol, uint8_t sideCol, uint8_t botCol) {
+    const int base = static_cast<int>(mesh.vertices.size());
+    mesh.vertices.push_back({x0, y0, z0}); // 0: L B B
+    mesh.vertices.push_back({x1, y0, z0}); // 1: R B B
+    mesh.vertices.push_back({x1, y1, z0}); // 2: R T B
+    mesh.vertices.push_back({x0, y1, z0}); // 3: L T B
+    mesh.vertices.push_back({x0, y0, z1}); // 4: L B F
+    mesh.vertices.push_back({x1, y0, z1}); // 5: R B F
+    mesh.vertices.push_back({x1, y1, z1}); // 6: R T F
+    mesh.vertices.push_back({x0, y1, z1}); // 7: L T F
+    auto quad = [&](int a, int b, int c, int d, uint8_t col) {
+        PartMeshFace f{};
+        f.flags = 0;
+        f.color = col;
+        f.texture = -1;
+        f.count = 4;
+        f.indices = {base + a, base + b, base + c, base + d};
+        mesh.faces.push_back(f);
+    };
+    quad(3, 2, 6, 7, topCol);   // +Y Top
+    quad(0, 4, 5, 1, botCol);   // -Y Bottom
+    quad(4, 7, 6, 5, frontCol); // +Z Front
+    quad(0, 1, 2, 3, sideCol);  // -Z Back
+    quad(1, 5, 6, 2, sideCol);  // +X Right
+    quad(0, 3, 7, 4, frontCol); // -X Left
+}
+
+// Append a 3D octahedron crystal/beacon to a PartMesh.
+inline void addShadedOctahedron(
+    PartMesh& mesh,
+    double cx, double cy, double cz,
+    double rx, double ry, double rz,
+    uint8_t hiCol, uint8_t midCol, uint8_t darkCol) {
+    const int base = static_cast<int>(mesh.vertices.size());
+    mesh.vertices.push_back({cx, cy + ry, cz}); // 0: Top
+    mesh.vertices.push_back({cx, cy - ry, cz}); // 1: Bottom
+    mesh.vertices.push_back({cx + rx, cy, cz}); // 2: +X
+    mesh.vertices.push_back({cx, cy, cz + rz}); // 3: +Z
+    mesh.vertices.push_back({cx - rx, cy, cz}); // 4: -X
+    mesh.vertices.push_back({cx, cy, cz - rz}); // 5: -Z
+    auto tri = [&](int a, int b, int c, uint8_t col) {
+        PartMeshFace f{};
+        f.flags = 0;
+        f.color = col;
+        f.texture = -1;
+        f.count = 3;
+        f.indices = {base + a, base + b, base + c, 0};
+        mesh.faces.push_back(f);
+    };
+    tri(0, 2, 3, hiCol);  tri(0, 3, 4, hiCol);  tri(0, 4, 5, midCol); tri(0, 5, 2, midCol);
+    tri(1, 3, 2, midCol); tri(1, 4, 3, darkCol);tri(1, 5, 4, darkCol);tri(1, 2, 5, midCol);
+}
+
+// Clone a base PartMesh, apply RGB-matched face recoloring, and attach
+// distinctive 3D Tanktics-style geometry for each Custom Arsenal gun or part.
+inline int cloneAndStyleCustomPartMesh(
     PartMeshes& meshes,
     int sourceMeshIndex,
-    const std::vector<uint32_t>& palette,
-    float rMul, float gMul, float bMul,
-    float rAdd = 0.f, float gAdd = 0.f, float bAdd = 0.f) {
+    int variant,
+    const std::vector<uint32_t>& palette) {
     if (sourceMeshIndex < 0 || static_cast<size_t>(sourceMeshIndex) >= meshes.parts.size()) {
         return sourceMeshIndex;
     }
     PartMesh copy = meshes.parts[static_cast<size_t>(sourceMeshIndex)];
-    for (auto& face : copy.faces) {
-        if (face.color > 0 && static_cast<size_t>(face.color) < palette.size()) {
-            const uint32_t c = palette[face.color];
-            const int nr = int(std::lround(float(c & 0xffu) * rMul + rAdd));
-            const int ng = int(std::lround(float((c >> 8) & 0xffu) * gMul + gAdd));
-            const int nb = int(std::lround(float((c >> 16) & 0xffu) * bMul + bAdd));
-            face.color = nearestPaletteColor(palette, nr, ng, nb);
-        }
+    auto col = [&](int r, int g, int b) { return nearestPaletteColor(palette, r, g, b); };
+    switch (variant) {
+        case WeaponSheepapult:
+            addShadedBox(copy, -0.22, 0.25, -0.18, 0.22, 0.42, 0.28, col(235, 185, 70), col(185, 130, 40), col(130, 85, 25), col(85, 55, 18));
+            addShadedBox(copy, -0.16, 0.42, 0.05, 0.16, 0.56, 0.34, col(250, 235, 190), col(210, 190, 140), col(165, 145, 105), col(120, 100, 70));
+            break;
+        case WeaponTeslaCoil:
+            addShadedBox(copy, -0.10, 0.22, -0.10, 0.10, 0.72, 0.10, col(120, 245, 255), col(50, 200, 240), col(30, 135, 195), col(20, 80, 130));
+            addShadedBox(copy, -0.24, 0.45, -0.24, 0.24, 0.52, 0.24, col(220, 250, 255), col(70, 215, 255), col(35, 150, 210), col(25, 95, 150));
+            break;
+        case WeaponRepulsorCannon:
+            addShadedBox(copy, -0.22, 0.05, 0.18, 0.22, 0.38, 0.52, col(235, 90, 180), col(185, 55, 135), col(130, 35, 95), col(80, 20, 60));
+            break;
+        case WeaponTarLobber:
+            addShadedBox(copy, -0.20, 0.18, -0.20, 0.20, 0.48, 0.25, col(145, 95, 205), col(95, 55, 145), col(65, 35, 105), col(40, 20, 65));
+            break;
+        case TrackHoverSkirt:
+            addShadedBox(copy, -0.52, -0.12, -0.45, -0.36, 0.06, 0.45, col(80, 225, 205), col(45, 175, 160), col(30, 125, 115), col(20, 80, 75));
+            addShadedBox(copy,  0.36, -0.12, -0.45,  0.52, 0.06, 0.45, col(80, 225, 205), col(45, 175, 160), col(30, 125, 115), col(20, 80, 75));
+            break;
+        case EngineOverdrive:
+            addShadedBox(copy, -0.34, 0.18, -0.28, -0.18, 0.54, -0.12, col(255, 150, 50), col(215, 95, 30), col(155, 60, 20), col(95, 35, 15));
+            addShadedBox(copy,  0.18, 0.18, -0.28,  0.34, 0.54, -0.12, col(255, 150, 50), col(215, 95, 30), col(155, 60, 20), col(95, 35, 15));
+            break;
+        case EngineReactiveShield:
+            addShadedBox(copy, -0.32, 0.24, -0.32, 0.32, 0.38, 0.32, col(110, 205, 255), col(60, 145, 225), col(35, 95, 170), col(20, 60, 115));
+            break;
+        case ModuleScrapMagnet:
+            addShadedBox(copy, -0.26, 0.22, -0.08, -0.12, 0.52, 0.08, col(230, 70, 70), col(175, 40, 40), col(125, 25, 25), col(80, 15, 15));
+            addShadedBox(copy,  0.12, 0.22, -0.08,  0.26, 0.52, 0.08, col(230, 70, 70), col(175, 40, 40), col(125, 25, 25), col(80, 15, 15));
+            addShadedBox(copy, -0.26, 0.16, -0.08,  0.26, 0.24, 0.08, col(225, 230, 240), col(165, 175, 190), col(115, 125, 140), col(80, 85, 95));
+            break;
+        default:
+            break;
     }
     const int nextIndex = static_cast<int>(meshes.parts.size());
     meshes.parts.push_back(std::move(copy));
     return nextIndex;
 }
 
-// Generate 4 crisp 24x24 10-frame animated 2D sprites for Custom Arsenal powerup
-// items (10=Part Duplicator, 11=Turbo Sheep Snack, 12=EMP Beacon, 13=AoE Repair).
-template <typename SpriteVecT>
-inline void buildCustomPowerupSprites(
+// Build 3D isometric meshes for Custom Arsenal powerup items (10..13) and
+// rasterize 10 spinning 3D frames via rasterPartMeshGeometry so they match
+// the pre-rendered 3D shaded look of Tanktics's original items.
+template <typename SpriteVecT, typename RasterFn>
+inline void buildCustomPowerup3DSprites(
     const std::vector<uint32_t>& palette,
     SpriteVecT& sceneSprites,
     SpriteVecT& componentSprites,
-    std::array<std::vector<int>, 4>& outSceneIndices) {
+    std::array<std::vector<int>, 4>& outSceneIndices,
+    RasterFn&& rasterize) {
     if (!outSceneIndices[0].empty() || palette.size() < 2) {
         return;
     }
-    const uint8_t outline   = nearestPaletteColor(palette, 20, 20, 24);
-    const uint8_t gold      = nearestPaletteColor(palette, 245, 195, 45);
-    const uint8_t bronze    = nearestPaletteColor(palette, 155, 100, 25);
-    const uint8_t lime      = nearestPaletteColor(palette, 80, 235, 70);
-    const uint8_t yellow    = nearestPaletteColor(palette, 250, 245, 95);
-    const uint8_t cyan      = nearestPaletteColor(palette, 45, 225, 255);
-    const uint8_t deepBlue  = nearestPaletteColor(palette, 25, 95, 210);
-    const uint8_t emerald   = nearestPaletteColor(palette, 30, 170, 75);
-    const uint8_t white     = nearestPaletteColor(palette, 245, 250, 255);
+    auto col = [&](int r, int g, int b) { return nearestPaletteColor(palette, r, g, b); };
+    std::array<PartMesh, 4> itemMeshes{};
 
-    constexpr int W = 24, H = 24, Frames = 10;
+    // 0: ItemPartDuplicator — 3D Golden Gear-Crate
+    itemMeshes[0].model = 889;
+    addShadedBox(itemMeshes[0], -0.26, -0.26, -0.26, 0.26, 0.26, 0.26, col(250, 205, 65), col(205, 150, 35), col(145, 95, 20), col(90, 55, 12));
+    addShadedBox(itemMeshes[0], -0.30, -0.07, -0.07, 0.30, 0.07, 0.07, col(255, 245, 160), col(245, 210, 95), col(190, 145, 45), col(125, 85, 25));
+    addShadedBox(itemMeshes[0], -0.07, -0.30, -0.07, 0.07, 0.30, 0.07, col(255, 245, 160), col(245, 210, 95), col(190, 145, 45), col(125, 85, 25));
+
+    // 1: ItemTurboSheepSnack — 3D Lime/Gold Turbo Star Prism
+    itemMeshes[1].model = 890;
+    addShadedOctahedron(itemMeshes[1], 0, 0, 0, 0.34, 0.36, 0.34, col(145, 250, 90), col(70, 205, 55), col(35, 130, 30));
+    addShadedBox(itemMeshes[1], -0.36, -0.08, -0.08, 0.36, 0.08, 0.08, col(255, 245, 110), col(225, 200, 55), col(165, 140, 30), col(105, 85, 18));
+
+    // 2: ItemEmpBeacon — 3D Electric-Cyan EMP Crystal & Ring
+    itemMeshes[2].model = 887;
+    addShadedOctahedron(itemMeshes[2], 0, 0, 0, 0.24, 0.38, 0.24, col(220, 252, 255), col(55, 215, 255), col(25, 115, 205));
+    addShadedBox(itemMeshes[2], -0.34, -0.06, -0.34, 0.34, 0.06, 0.34, col(90, 225, 255), col(35, 145, 225), col(20, 90, 165), col(12, 55, 110));
+
+    // 3: ItemAoeRepairKit — 3D Extruded Emerald & White Medkit Cross
+    itemMeshes[3].model = 885;
+    addShadedBox(itemMeshes[3], -0.34, -0.11, -0.12, 0.34, 0.11, 0.12, col(250, 255, 250), col(205, 235, 215), col(145, 185, 160), col(90, 125, 105));
+    addShadedBox(itemMeshes[3], -0.11, -0.34, -0.12, 0.11, 0.34, 0.12, col(250, 255, 250), col(205, 235, 215), col(145, 185, 160), col(90, 125, 105));
+    addShadedBox(itemMeshes[3], -0.15, -0.15, -0.16, 0.15, 0.15, 0.16, col(70, 230, 120), col(40, 180, 85), col(25, 125, 55), col(15, 80, 35));
+
+    constexpr int Frames = 10;
     for (int kind = 0; kind < 4; ++kind) {
         outSceneIndices[kind].clear();
         for (int f = 0; f < Frames; ++f) {
-            const int bob = (f < 5) ? (f / 2) : ((9 - f) / 2);
-            const bool pulse = (f % 4) < 2;
-            std::vector<uint8_t> px(W * H, 0), cov(W * H, 0);
-            auto put = [&](int x, int y, uint8_t col) {
-                const int yy = y + bob - 1;
-                if (x >= 0 && x < W && yy >= 0 && yy < H) {
-                    px[size_t(yy) * W + x] = col;
-                    cov[size_t(yy) * W + x] = 1;
-                }
-            };
-            if (kind == 0) {
-                // ItemPartDuplicator: Golden Crate with '+' emblem
-                for (int y = 5; y <= 18; ++y) for (int x = 5; x <= 18; ++x) {
-                    const bool edge = (x == 5 || x == 18 || y == 5 || y == 18);
-                    const bool rim  = (x == 6 || x == 17 || y == 6 || y == 17);
-                    put(x, y, edge ? outline : rim ? bronze : (pulse ? gold : bronze));
-                }
-                for (int d = -3; d <= 3; ++d) { put(12 + d, 12, white); put(12, 12 + d, white); }
-            } else if (kind == 1) {
-                // ItemTurboSheepSnack: Lime-Green Turbo Bolt badge
-                for (int y = 4; y <= 19; ++y) for (int x = 4; x <= 19; ++x) {
-                    const int dx = x - 12, dy = y - 12;
-                    if (dx * dx + dy * dy <= 56) put(x, y, dx * dx + dy * dy >= 42 ? outline : lime);
-                }
-                for (int y = 7; y <= 16; ++y) {
-                    const int cx = (y < 12) ? (14 - (y - 7) / 2) : (10 + (16 - y) / 2);
-                    put(cx, y, pulse ? yellow : white);
-                    put(cx + 1, y, pulse ? yellow : white);
-                }
-            } else if (kind == 2) {
-                // ItemEmpBeacon: Electric-Cyan EMP Ring
-                for (int y = 4; y <= 19; ++y) for (int x = 4; x <= 19; ++x) {
-                    const int d2 = (x - 12) * (x - 12) + (y - 12) * (y - 12);
-                    if (d2 <= 60 && d2 >= 24) put(x, y, d2 >= 46 ? outline : (pulse ? cyan : deepBlue));
-                    else if (d2 <= 10) put(x, y, pulse ? white : cyan);
-                }
-            } else {
-                // ItemAoeRepairKit: Emerald & White Medkit Cross
-                for (int y = 5; y <= 18; ++y) for (int x = 5; x <= 18; ++x) {
-                    const bool edge = (x == 5 || x == 18 || y == 5 || y == 18);
-                    put(x, y, edge ? outline : emerald);
-                }
-                for (int y = 8; y <= 15; ++y) for (int x = 10; x <= 13; ++x) put(x, y, pulse ? white : lime);
-                for (int y = 10; y <= 13; ++y) for (int x = 8; x <= 15; ++x) put(x, y, pulse ? white : lime);
-            }
+            const int yaw = (f * 410) & 4095;
+            auto img = rasterize(itemMeshes[kind], 160, yaw, 0);
             const int idx = static_cast<int>(sceneSprites.size());
-            sceneSprites.push_back({W, H, px, cov});
+            sceneSprites.push_back(img.sprite);
             if (componentSprites.size() < sceneSprites.size()) {
                 componentSprites.resize(sceneSprites.size(), {1, 1, {0}, {0}});
             }
-            componentSprites[size_t(idx)] = {W, H, std::move(px), std::move(cov)};
+            componentSprites[size_t(idx)] = std::move(img.sprite);
             outSceneIndices[kind].push_back(idx);
         }
     }

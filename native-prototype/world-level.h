@@ -1812,7 +1812,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
    const int base=CustomArsenal::baseWeaponTemplateFor(w);
    if(combat&&base>=0&&size_t(base)<combat->data.weapons.size())combat->data.weapons[w]=combat->data.weapons[base];
   }
-  CustomArsenal::buildCustomPowerupSprites(level.world.palette,level.scene.sprites,level.components.artwork.sprites,level.customPowerupSpriteIndices);
+  CustomArsenal::buildCustomPowerup3DSprites(level.world.palette,level.scene.sprites,level.components.artwork.sprites,level.customPowerupSpriteIndices,[this](const PartMesh& m,int pitch,int yaw,int roll){return rasterPartMeshGeometry(level.meshes,m,pitch,yaw,roll);});
  }
  int appendCustomArsenalBonusOutput(FactoryRuntime& f,int queue){
   if(!customArsenalEnabled||f.phase!=FactoryRuntime::Live||f.owner!=playerCarrier.owner||actors.available()<4)return -1;
@@ -1832,18 +1832,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   FactoryOutput custom=*chosen.second;
   custom.variant=chosen.first.variant;
   if(custom.type==0){
-   float rm=1.f,gm=1.f,bm=1.f,ra=0.f,ga=0.f,ba=0.f;
-   switch(chosen.first.variant){
-    case CustomArsenal::WeaponSheepapult:     rm=1.25f;gm=1.10f;bm=0.55f;ra=25.f;ga=15.f;break; // Gold/wool
-    case CustomArsenal::WeaponTeslaCoil:      rm=0.55f;gm=1.15f;bm=1.35f;ga=15.f;ba=35.f;break; // Electric cyan
-    case CustomArsenal::WeaponRepulsorCannon: rm=1.30f;gm=0.55f;bm=0.85f;ra=30.f;ba=15.f;break; // Magenta/crimson
-    case CustomArsenal::WeaponTarLobber:      rm=0.65f;gm=0.50f;bm=0.85f;ba=15.f;break;          // Dark tar-purple
-    case CustomArsenal::TrackHoverSkirt:      rm=0.55f;gm=1.20f;bm=1.10f;ga=15.f;ba=15.f;break; // Hover-teal
-    case CustomArsenal::EngineOverdrive:      rm=1.35f;gm=0.70f;bm=0.45f;ra=35.f;break;          // Hot orange
-    case CustomArsenal::EngineReactiveShield: rm=0.60f;gm=0.95f;bm=1.35f;ba=30.f;break;          // Shield blue
-    default:                                  rm=0.95f;gm=0.65f;bm=1.25f;ra=10.f;ba=25.f;break; // Magnet violet
-   }
-   custom.mesh=CustomArsenal::cloneRecoloredMesh(level.meshes,custom.mesh,level.world.palette,rm,gm,bm,ra,ga,ba);
+   custom.mesh=CustomArsenal::cloneAndStyleCustomPartMesh(level.meshes,custom.mesh,chosen.first.variant,level.world.palette);
    custom.frames.clear();
   }
   const FactoryOrder order{0,uint8_t(chosen.first.type),uint8_t(chosen.first.type==0?chosen.first.kind:chosen.first.variant),uint8_t(chosen.first.type==0?chosen.first.variant:0)};
@@ -2051,7 +2040,7 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
        const FactoryOrder order{0,0,uint8_t(p.kind),uint8_t(p.variant)};
        const ContactVector spawnAt{tankPoint.x+1.5,tankPoint.y+1.0,tankPoint.z+1.5};
        const int cloneId=appendConstructedBody(dup,spawnAt,{-1,-1,uint64_t(level.powerupTicks),order});
-       if(cloneId>=0)physics.launch(cloneId,{0.15,0.25,0.15});
+       if(cloneId>=0){if(nativeResources){preparePlayableIndependentBodyPose(actorOwners.body(cloneId),false);writeNativeBodyVelocity(cloneId,SourceCombat::fixedPoint({0.15,0.25,0.15}));publishNativeIndependentPhysicalViews(actorOwners.body(cloneId));}else physics.launch(cloneId,{0.15,0.25,0.15});}
       }
      }
     }

@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.3-hf5">
-    <img src="https://img.shields.io/badge/Windows%20Release-v0.3--hf5-blue?style=for-the-badge" alt="Windows Release v0.3-hf5">
+  <a href="https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.3-hf6">
+    <img src="https://img.shields.io/badge/Windows%20Release-v0.3--hf6-blue?style=for-the-badge" alt="Windows Release v0.3-hf6">
   </a>
   <a href="https://github.com/MikuruSaori/Tanktics/releases/tag/release-v0.6.0">
     <img src="https://img.shields.io/badge/Android%20APK-v0.6.0-green?style=for-the-badge" alt="Android Release">
@@ -20,7 +20,7 @@
 
 ## Download & Play
 
-- **Windows (Self-Contained):** Download **[Tanktics-Windows-v0.3-hf5.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.3-hf5)**, extract the entire ZIP into a writable folder, and launch **`Tanktics.exe`**.
+- **Windows (Self-Contained):** Download **[Tanktics-Windows-v0.3-hf6.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.3-hf6)**, extract the entire ZIP into a writable folder, and launch **`Tanktics.exe`**.
   - Includes the compiled Windows runtime, all 40 prepared levels, tank templates, enhanced H.264 `.mp4` intro/cutscene FMVs, full CD soundtrack (`track02.wav`–`track12.wav`), outcome audio, and high-score seed.
   - Requires **64-bit Windows 10 or 11**. No extra downloads or setup needed.
 - **Android:** Download **[Tanktics-To-Go.apk](https://github.com/MikuruSaori/Tanktics/releases/download/release-v0.6.0/Tanktics-To-Go.apk)** on your device and follow Android's installation prompts. Requires **Android 9+** and a 64-bit ARM device.
@@ -28,18 +28,18 @@
 
 ---
 
-## What's New in v0.3-hf5
+## What's New in v0.3-hf6
 
-- **Custom Arsenal Factory Bonus Drops & Dedicated Artwork:**
+- **Custom Arsenal Factory Bonus Drops & 3D Isometric Artwork:**
   - Every 3rd Part-o-matic production cycle on a player factory dispenses a random **Custom Arsenal** gun, tank part, or item onto the drop pad alongside normal production (when **Options > New Stuff > Custom Arsenal** is enabled).
-  - **Custom 24×24 Animated Item Artwork:** Dedicated 10-frame animated pixel-art sprites for all 4 new items (Golden Crate, Lime Turbo Bolt, Electric-Cyan EMP Ring, and Emerald Medkit Cross).
-  - **RGB-Matched 3D Mesh Recoloring:** Custom guns and tank parts are shaded in RGB space and matched to the nearest palette colors so every new part looks crisp and distinct.
+  - **True 3D Spinning Item Models:** All 4 new powerups are rendered as 10-frame spinning 3D isometric models through Tanktics's own shaded polygon rasterizer (`rasterPartMeshGeometry`) so they match the original game's pre-rendered 3D theme.
+  - **3D Custom Gun & Part Attachments:** Each custom gun and tank part features distinct 3D geometry attachments on top of the base Tanktics part silhouette.
 - **Full FMVs & CD Soundtrack Included:** Packaged with the enhanced H.264 `.mp4` startup/cutscene FMVs and full CD audio tracks (`track02.wav`–`track12.wav`) so intro movies and music start up cleanly out of the box.
 - **Smart Tanks v2:**
   - **All-Tank Return Fire:** Idle armed tanks (both player and non-patrol enemy tanks) automatically retaliate when hit instead of sitting idle under fire.
   - **Smart Target Prioritization:** Automatic acquisition scores in-range enemy tanks to focus armed threats and wounded targets while keeping distance dominant.
   - **Multi-Attempt Anti-Stuck & Congestion Rerouting:** Smart Tanks can recover from stalled waypoints up to 3 times per route and automatically re-plan around persistent peer traffic jams instead of failing the route.
-- **Stability & Gameplay Hotfixes (`v0.3-hf1` – `v0.3-hf5`):**
+- **Stability & Gameplay Hotfixes (`v0.3-hf1` – `v0.3-hf6`):**
   - Fixed custom powerup sprite/artwork bounds (`array::at` and `Runtime powerup graphic constructor unavailable`), native item drop activation routing (`respondNativePowerupTank`), custom weapon firing batch/class routing (`76–79`), and Scrap-Magnet faction-ownership compatibility (`ModuleScrapMagnet`).
 
 <details>
@@ -57,20 +57,20 @@
 
 Enabled by default and toggleable under **Options > New Stuff > Custom Arsenal** (also accessible from the pause menu).
 
-| Category | Item | Effect |
-| --- | --- | --- |
-| **Guns** | **Sheep-apult** | Detaches the target tank's top component upward on hit so your magnet can steal it |
-| | **Tesla Arc Coil** | Scrambles the target's steering/targeting and chains shock to up to 2 nearby enemy tanks |
-| | **Magnet Repulsor Cannon** | Pushes hit tanks backward with a strong horizontal knockback impulse |
-| | **Sticky Tar Lobber** | Applies a 150-tick movement and weapon slow debuff on hit |
-| **Tank Parts** | **Hover-Skirt Tracks** | Amphibious and immune to quicksand sinking and quicksand damage |
-| | **Overdrive Twin-Turbine** | High power output (`+12`) to carry heavier weapons, at the cost of `+50%` damage taken while moving |
-| | **Reactive Shield Cap** | Absorbs the first heavy hit (`>= 15` damage) with a 200-tick recharge cooldown |
-| | **Scrap-Magnet Module** | Automatically pulls nearby loose parts and powerups toward the tank |
-| **Items** | **Part Duplicator Crate** | Restores the target tank's top part and spawns a fresh clone beside the tank |
-| | **Turbo Sheep Snack** | Boosts live player Part-o-matic factories and advances production |
-| | **EMP / Scramble Beacon** | Stuns nearby **enemy** tanks within `10.0` units |
-| | **Emergency Air-Drop Repair Kit** | Repairs all **friendly** tanks within `9.0` units at once |
+| Category | Item | Icon / Model | Effect |
+| --- | --- | --- | --- |
+| **Guns** | **Sheep-apult** | Golden-wood catapult cradle | Detaches the target tank's top component upward on hit so your magnet can steal it |
+| | **Tesla Arc Coil** | Tall electric-cyan spire & twin rings | Scrambles the target's steering/targeting and chains shock to up to 2 nearby enemy tanks |
+| | **Magnet Repulsor Cannon** | Flared magenta repulsor barrel | Pushes hit tanks backward with a strong horizontal knockback impulse |
+| | **Sticky Tar Lobber** | Dark purple pressurized tar drum | Applies a 150-tick movement and weapon slow debuff on hit |
+| **Tank Parts** | **Hover-Skirt Tracks** | Teal hover-skirt side pods | Amphibious and immune to quicksand sinking and quicksand damage |
+| | **Overdrive Twin-Turbine** | Dual bright-orange exhaust stacks | High power output (`+12`) to carry heavier weapons, at the cost of `+50%` damage taken while moving |
+| | **Reactive Shield Cap** | Angled cyan-blue armor cap | Absorbs the first heavy hit (`>= 15` damage) with a 200-tick recharge cooldown |
+| | **Scrap-Magnet Module** | Red & silver U-magnet prongs | Automatically pulls nearby loose parts and powerups toward the tank |
+| **Items** | **Part Duplicator Crate** | Spinning 3D golden/bronze crate | Restores the target tank's top part and spawns a fresh clone beside the tank |
+| | **Turbo Sheep Snack** | Spinning 3D lime & gold star prism | Boosts live player Part-o-matic factories and advances production |
+| | **EMP / Scramble Beacon** | Spinning 3D cyan crystal & ring | Stuns nearby **enemy** tanks within `10.0` units |
+| | **Emergency Air-Drop Repair Kit** | Spinning 3D emerald & white cross | Repairs all **friendly** tanks within `9.0` units at once |
 
 ---
 
@@ -100,7 +100,7 @@ See the **[build guide](docs/BUILD.md)** and **[project map](docs/PROJECT-MAP.md
 Once your original game files (`game/data/tankdata.bin`, `game/data/hstable`, `game/tanktics.exe`) and media pack are in place, you can install local build dependencies, compile, run self-tests, and package a Windows build with:
 
 ```powershell
-.\scripts\build-release.ps1 -Version 0.3-hf5 -InstallDeps
+.\scripts\build-release.ps1 -Version 0.3-hf6 -InstallDeps
 ```
 
 | Platform | Source |
