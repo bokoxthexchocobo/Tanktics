@@ -1836,9 +1836,26 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   if(custom.type==20){
    // Bind custom.model to the matching basePowerupArtworkSlot model so
    // cachedSprites texture page and nativePowerupSpriteSequence never mismatch.
+   // Also guarantee level.meshes.parts[custom.mesh].model == custom.model so
+   // TankComponents::appendBody never throws "Invalid runtime body mesh".
    constexpr int models[]{880,881,882,883,884,885,886,886,887,888,889,890};
    const int artSlot=CustomArsenal::basePowerupArtworkSlot(chosen.first.variant);
    if(artSlot>=0&&artSlot<12)custom.model=models[artSlot];
+   if(custom.mesh<0||size_t(custom.mesh)>=level.meshes.parts.size()||level.meshes.parts[size_t(custom.mesh)].model!=custom.model){
+    const uint64_t cacheKey=(uint64_t(0xffffffffu)<<32)|uint32_t(custom.model);
+    auto cached=customPartMeshCache.find(cacheKey);
+    if(cached!=customPartMeshCache.end()){
+     custom.mesh=cached->second;
+    }else if(custom.mesh>=0&&size_t(custom.mesh)<level.meshes.parts.size()){
+     PartMesh copy=level.meshes.parts[size_t(custom.mesh)];
+     copy.model=custom.model;
+     const int idx=int(level.meshes.parts.size());
+     level.meshes.parts.push_back(std::move(copy));
+     customPartMeshCache[cacheKey]=idx;
+     custom.mesh=idx;
+    }
+    custom.frames.clear();
+   }
   }
   if(custom.type==0){
    // Cache styled Custom Arsenal meshes per (sourceMesh, variant) so repeated
@@ -2056,7 +2073,8 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
       if(base==factoryOutputs.end())base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==0&&d.kind==p.kind;});
       if(base!=factoryOutputs.end()){
        FactoryOutput dup=*base;dup.variant=p.variant;dup.mesh=level.componentMeshes.at(top);dup.model=p.model;dup.frames.clear();
-       if(base->variant!=p.variant&&dup.mesh>=0&&size_t(dup.mesh)<level.meshes.parts.size()){const auto nominal=nominalShadowBounds(level.meshes.parts[size_t(dup.mesh)]);dup.minY=nominal[2];dup.maxY=nominal[3];}
+       if(dup.mesh<0||size_t(dup.mesh)>=level.meshes.parts.size()||level.meshes.parts[size_t(dup.mesh)].model!=dup.model)return true;
+       if(base->variant!=p.variant){const auto nominal=nominalShadowBounds(level.meshes.parts[size_t(dup.mesh)]);dup.minY=nominal[2];dup.maxY=nominal[3];}
        const FactoryOrder order{0,0,uint8_t(p.kind),uint8_t(p.variant)};
        const double maxCoord=std::max(1.0,double(level.def.dimension)-2.0);
        const ContactVector spawnAt{std::clamp(tankPoint.x+1.5,1.0,maxCoord),tankPoint.y+1.0,std::clamp(tankPoint.z+1.5,1.0,maxCoord)};
