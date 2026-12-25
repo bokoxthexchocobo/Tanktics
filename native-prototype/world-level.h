@@ -862,7 +862,7 @@ struct LevelSimulation : CarrierControls, HoverIdentity {
  std::unique_ptr<CommandMarkers> contextMarkers;BodyTarget context;ContactVector cursorPoint;bool physicalControls=false,contextPending=false,contextKnown=false,attackHeld=false,attackPending=false,shiftPending=false;
  std::string nativeNavigationDiagnostic;
  bool pickupHighlightEnabled=true;WorldActorLedger::Handle pickupHoverActor;int pickupHoverBody=-1,pickupHoverSource=-1,pickupHoverObstacle=-1;
- bool customArsenalEnabled=true;bool smartTanksEnabled=false;std::vector<CustomArsenal::PieceExtension> customPieceState;
+ bool customArsenalEnabled=true;bool smartTanksEnabled=false;std::vector<CustomArsenal::PieceExtension> customPieceState;std::unordered_map<uint64_t,int> customPartMeshCache;
  bool groupSelectionPreviewActive=false;std::vector<WorldActorLedger::Handle> groupSelectionPreviewActors;
  int hoveredEnemy=-1,hoverTicks=0,hoverPhase=0,friendlyHover=-1,friendlyHoverMode=-1;bool hoverVisitActive=false,shiftHeld=false;WorldActorLedger::Handle hoverActor;
  struct PendingLiquidDamage {DamagePacket packet{};bool active=false,native=false;};
@@ -1238,11 +1238,11 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
  }
  bool playableChromeFaceCount(int body,uint16_t& count){
   if(!preparePlayableChromeMaterials())return false;const auto* mesh=level.components.currentMesh(body);if(!mesh||mesh->model<0||mesh->model>=980)return false;const auto& route=sharedNativeGraphicModels().entries[mesh->model];if(route.cached!=65535){if(route.cached>=playableChromeModels->cached.size())return false;count=playableChromeModels->cached[route.cached].faceCount;return true;}
-  const auto& source=playableChromeModels->models[mesh->model];if(!source.loaded||!source.normalsKnown||source.normalMode!=1||source.faces.size()!=mesh->faces.size())return false;count=uint16_t(source.faces.size());return true;
+  const auto& source=playableChromeModels->models[mesh->model];const bool customSized=!mesh->customNormals.empty()&&mesh->faces.size()>=source.faces.size();if(!source.loaded||!source.normalsKnown||source.normalMode!=1||(!customSized&&source.faces.size()!=mesh->faces.size()))return false;count=uint16_t(source.faces.size());return true;
  }
  bool applyPlayableChromeGeometry(PartMesh& mesh,const PartRotation& rotation,int16_t chromeFaces){
   if(!preparePlayableChromeMaterials()||mesh.model<0||mesh.model>=980)return false;if(sharedNativeGraphicModels().entries[mesh.model].cached!=65535)return true;
-  const auto& source=playableChromeModels->models[mesh.model];const auto& raw=sharedNativePolygonModels()->models[mesh.model];if(!source.loaded||!source.normalsKnown||source.normalMode!=1||source.faces.size()!=mesh.faces.size()||raw.faces.size()!=mesh.faces.size()||source.normals.size()!=mesh.vertices.size()||!playableChromeTexture)return false;
+  const auto& source=playableChromeModels->models[mesh.model];const auto& raw=sharedNativePolygonModels()->models[mesh.model];const bool customSized=!mesh.customNormals.empty()&&mesh.faces.size()>=source.faces.size();if(!source.loaded||!source.normalsKnown||source.normalMode!=1||(!customSized&&(source.faces.size()!=mesh.faces.size()||raw.faces.size()!=mesh.faces.size()))||raw.faces.size()!=source.faces.size()||source.normals.size()!=mesh.vertices.size()||!playableChromeTexture)return false;
   auto applied=NativeActorCachedPose::identity();for(int row=0;row<3;row++)for(int column=0;column<3;column++)applied[row*4+column]=rotation[row][column];const auto lookup=[&](int index,int& value){if(index<0||index>=128)return false;value=level.meshes.atan[index+128];return true;};
   const size_t first=source.faces.size()-std::min(source.faces.size(),size_t(std::max(0,int(chromeFaces))));for(size_t i=first;i<source.faces.size();i++){const auto& face=source.faces[i];const auto found=std::find_if(raw.faces.begin(),raw.faces.end(),[&](const auto& value){return value.offset==face.offset;});if(found==raw.faces.end())return false;auto& target=mesh.faces[size_t(found-raw.faces.begin())];if(target.count!=face.count)return false;target.flags|=0x42;target.textureOverride=playableChromeTexture;
    for(int corner=0;corner<target.count;corner++){const int vertex=target.indices[corner];if(vertex<0||vertex>=int(source.normals.size()))return false;NativeNormalTextureCoordinates::UV uv;if(!NativeNormalTextureCoordinates::coordinates(NativeNormalTextureCoordinates::transform(applied,source.normals[vertex]),lookup,uv))return false;target.uv[corner]={uv[0],uv[1]};}}
@@ -1832,7 +1832,17 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
   FactoryOutput custom=*chosen.second;
   custom.variant=chosen.first.variant;
   if(custom.type==0){
-   custom.mesh=CustomArsenal::cloneAndStyleCustomPartMesh(level.meshes,custom.mesh,chosen.first.variant,level.world.palette);
+   // Cache styled Custom Arsenal meshes per (sourceMesh, variant) so repeated
+   // factory drops reuse the same PartMesh & customNormals instead of growing
+   // level.meshes.parts monotonically.
+   const uint64_t cacheKey=(uint64_t(uint32_t(custom.mesh))<<32)|uint32_t(chosen.first.variant);
+   auto cached=customPartMeshCache.find(cacheKey);
+   if(cached!=customPartMeshCache.end()){
+    custom.mesh=cached->second;
+   }else{
+    custom.mesh=CustomArsenal::cloneAndStyleCustomPartMesh(level.meshes,custom.mesh,chosen.first.variant,level.world.palette,&sharedNativeMeshShading().normals);
+    customPartMeshCache[cacheKey]=custom.mesh;
+   }
    custom.frames.clear();
   }
   const FactoryOrder order{0,uint8_t(chosen.first.type),uint8_t(chosen.first.type==0?chosen.first.kind:chosen.first.variant),uint8_t(chosen.first.type==0?chosen.first.variant:0)};
@@ -2037,8 +2047,10 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
       if(base==factoryOutputs.end())base=std::find_if(factoryOutputs.begin(),factoryOutputs.end(),[&](const auto& d){return d.type==0&&d.kind==p.kind;});
       if(base!=factoryOutputs.end()){
        FactoryOutput dup=*base;dup.variant=p.variant;dup.mesh=level.componentMeshes.at(top);dup.model=p.model;dup.frames.clear();
+       if(base->variant!=p.variant&&dup.mesh>=0&&size_t(dup.mesh)<level.meshes.parts.size()){const auto nominal=nominalShadowBounds(level.meshes.parts[size_t(dup.mesh)]);dup.minY=nominal[2];dup.maxY=nominal[3];}
        const FactoryOrder order{0,0,uint8_t(p.kind),uint8_t(p.variant)};
-       const ContactVector spawnAt{tankPoint.x+1.5,tankPoint.y+1.0,tankPoint.z+1.5};
+       const double maxCoord=std::max(1.0,double(level.def.dimension)-2.0);
+       const ContactVector spawnAt{std::clamp(tankPoint.x+1.5,1.0,maxCoord),tankPoint.y+1.0,std::clamp(tankPoint.z+1.5,1.0,maxCoord)};
        const int cloneId=appendConstructedBody(dup,spawnAt,{-1,-1,uint64_t(level.powerupTicks),order});
        if(cloneId>=0){if(nativeResources){preparePlayableIndependentBodyPose(actorOwners.body(cloneId),false);writeNativeBodyVelocity(cloneId,SourceCombat::fixedPoint({0.15,0.25,0.15}));publishNativeIndependentPhysicalViews(actorOwners.body(cloneId));}else physics.launch(cloneId,{0.15,0.25,0.15});}
       }
@@ -10918,8 +10930,13 @@ sounds.push_back(enabled);}}
     const double dx=to.x-from.x,dz=to.z-from.z,len=std::hypot(dx,dz);
     if(len>0.01){physics.states[part.group].velocity.x+=dx/len*1.1;physics.states[part.group].velocity.z+=dz/len*1.1;physics.states[part.group].moving=true;}
    }else if(wv==CustomArsenal::WeaponTarLobber){
-    customPieceState.resize(c.pieces.size());customPieceState[target].tarSlowTicks=150;
-    if(c.pieces[target].active&&c.pieces[target].entityType==0)c.pieces[target].performance=32768;
+    customPieceState.resize(c.pieces.size());
+    if(part.group>=0&&size_t(part.group)<c.stacks.size()&&!c.stacks[part.group].empty()){
+     for(int member:c.stacks[part.group]){if(member>=0&&size_t(member)<c.pieces.size()&&c.pieces[member].active&&c.pieces[member].entityType==0){customPieceState[member].tarSlowTicks=150;c.pieces[member].performance=32768;}}
+    }else{
+     customPieceState[target].tarSlowTicks=150;
+     if(c.pieces[target].active&&c.pieces[target].entityType==0)c.pieces[target].performance=32768;
+    }
    }
   }
   if(shot.type==9&&!areaPass){const int group=part.group;if(!requestTankRecovery(group,60))c.pieces[target].requestRecovery(physics.world.parts[target].flags,60);}
@@ -11940,21 +11957,43 @@ sounds.push_back(enabled);}}
   for(size_t id=0;id<c.pieces.size();id++){
    auto& ext=customPieceState[id];
    if(ext.reactiveCooldown>0)--ext.reactiveCooldown;
-   if(ext.tarSlowTicks>0){--ext.tarSlowTicks;if(c.pieces[id].active&&c.pieces[id].entityType==0)c.pieces[id].performance=ext.tarSlowTicks>0?32768:65536;}
+   if(ext.tarSlowTicks>0){
+    --ext.tarSlowTicks;
+    auto& piece=c.pieces[id];
+    if(piece.active&&piece.entityType==0){
+     if(ext.tarSlowTicks>0){
+      piece.performance=32768;
+     }else{
+      const bool speedSlowed=piece.group>=0&&size_t(piece.group)<tanks.size()&&(tanks[piece.group].status.flags&1u)&&(piece.kind==0||piece.kind==2);
+      if(!speedSlowed)piece.performance=65536;
+     }
+    }
+   }
   }
-  // Scrap-Magnet Radar gently pulls nearby loose parts/powerups toward the tank.
+  // Scrap-Magnet Module gently pulls nearby loose compatibility parts/powerups toward the tank.
+  // Collect magnet tanks first so we pay O(pieces) only when at least one tank has the module.
+  std::vector<ContactVector> magnetOrigins;
+  std::vector<int> magnetGroups;
   for(size_t g=0;g<c.stacks.size();g++){
    if(c.stacks[g].size()<2||!CustomArsenal::hasScrapMagnetRadar(c,int(g)))continue;
-   const auto origin=physics.position(c.stacks[g].front());
-   for(size_t pid=0;pid<c.pieces.size();pid++){
-    const auto& p=c.pieces[pid];
-    if(!p.active||p.group==int(g)||c.stacks[p.group].size()!=1||(p.entityType!=0&&p.entityType!=20)||physics.protectedParts[pid])continue;
-    const auto pos=physics.position(int(pid));
-    const double dx=origin.x-pos.x,dz=origin.z-pos.z,dist=std::hypot(dx,dz);
-    if(dist>0.5&&dist<=6.0&&size_t(p.group)<physics.states.size()){
+   magnetOrigins.push_back(physics.position(c.stacks[g].front()));
+   magnetGroups.push_back(int(g));
+  }
+  if(magnetOrigins.empty())return;
+  for(size_t pid=0;pid<c.pieces.size();pid++){
+   const auto& p=c.pieces[pid];
+   if(!p.active||p.group<0||size_t(p.group)>=c.stacks.size()||c.stacks[p.group].size()!=1||(p.entityType!=0&&p.entityType!=20)||physics.protectedParts[pid])continue;
+   if(nativeIndependentPhysicalOwned(actorOwners.body(int(pid))))continue;
+   if(size_t(p.group)>=physics.states.size())continue;
+   const auto pos=physics.position(int(pid));
+   for(size_t m=0;m<magnetOrigins.size();m++){
+    if(p.group==magnetGroups[m])continue;
+    const double dx=magnetOrigins[m].x-pos.x,dz=magnetOrigins[m].z-pos.z,dist=std::hypot(dx,dz);
+    if(dist>0.5&&dist<=6.0){
      physics.states[p.group].velocity.x+=dx/dist*0.04;
      physics.states[p.group].velocity.z+=dz/dist*0.04;
      physics.states[p.group].moving=true;
+     break;
     }
    }
   }
@@ -18879,7 +18918,7 @@ int levelPreview(TrainingSceneHost& host,const std::string& selector,bool test){
 #if defined(TANKTICS_COOP_LAN) && !defined(__ANDROID__)
    if(localCoop&&systems.control&&systems.winner<0)sidebarOffset=SplitScreenLayout(W).leftWidth;
 #endif
-   skipReminder.eligibility(!simulation.paused&&!systems.control&&systems.winner<0);performance.frame();const auto performanceCpu=performance.begin();simulation.pickupHighlightEnabled=host.modernizations.activeHighlight();simulation.tankPartPushing=host.modernizations.activeTankPartPushing();simulation.customArsenalEnabled=host.modernizations.activeCustomArsenal();if(systems.nativeCombat){systems.nativeCombat->groupArrivalEnabled=true;systems.nativeCombat->smartTanksEnabled=host.modernizations.activeSmartTanks();}const auto zoomCpuStart=zoomValidation?SDL_GetPerformanceCounter():0;{const auto audioView=gameplayView.zoom.layout(W,gameplayView.sidebarVisible);WorldSoundView::set(gameplayView.zoom.scale(),audioView.width,audioView.height);WorldSoundView::frame={camera.x+camera.left,camera.y+camera.top,camera.x+camera.right,camera.y+camera.bottom,double((simulation.physics.world.dimension-1)*24+48)};}if(host.mediaTick)host.mediaTick();SDL_Event e;while(SDL_PollEvent(&e)){
+   skipReminder.eligibility(!simulation.paused&&!systems.control&&systems.winner<0);performance.frame();const auto performanceCpu=performance.begin();simulation.pickupHighlightEnabled=host.modernizations.activeHighlight();simulation.tankPartPushing=host.modernizations.activeTankPartPushing();simulation.customArsenalEnabled=host.modernizations.activeCustomArsenal();simulation.smartTanksEnabled=host.modernizations.activeSmartTanks();if(systems.nativeCombat){systems.nativeCombat->groupArrivalEnabled=true;systems.nativeCombat->smartTanksEnabled=host.modernizations.activeSmartTanks();}const auto zoomCpuStart=zoomValidation?SDL_GetPerformanceCounter():0;{const auto audioView=gameplayView.zoom.layout(W,gameplayView.sidebarVisible);WorldSoundView::set(gameplayView.zoom.scale(),audioView.width,audioView.height);WorldSoundView::frame={camera.x+camera.left,camera.y+camera.top,camera.x+camera.right,camera.y+camera.bottom,double((simulation.physics.world.dimension-1)*24+48)};}if(host.mediaTick)host.mediaTick();SDL_Event e;while(SDL_PollEvent(&e)){
 #ifdef TANKTICS_COOP_LAN
 #ifndef __ANDROID__
    if(localCoop&&localCoop->event(e,host,simulation.paused,systems.control&&systems.winner<0&&!simulation.paused,pausePanel.confirmMainMenu))continue;

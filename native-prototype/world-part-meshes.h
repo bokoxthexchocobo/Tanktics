@@ -16,7 +16,10 @@ std::array<double,3> transformBirdVector(double x,double y,double z,int pitch,in
  return transformPartVector(tilted[0],tilted[1],tilted[2],0,yaw,0);
 }
 struct PartMeshFace {int flags,color,texture,count;std::array<int,4> indices;std::array<std::array<int,2>,4> uv;uint8_t shadeRow=0,shadeBank=6;int owner=-1;const std::vector<uint8_t>* textureOverride=nullptr;};
-struct PartMesh {int model;std::vector<PartVector> vertices;std::vector<PartMeshFace> faces;};
+// Optional customNormals stores per-face 16-bit fixed-point normals for
+// runtime-augmented Custom Arsenal meshes whose face count exceeds the
+// static 980-entry shared-native-shading.bin table.
+struct PartMesh {int model;std::vector<PartVector> vertices;std::vector<PartMeshFace> faces;std::vector<std::array<int16_t,3>> customNormals{};};
 struct PartMeshes {std::array<uint16_t,512> atan{};std::array<uint16_t,128> terrainAtan{};std::vector<std::vector<uint8_t>> textures;std::vector<PartMesh> parts;std::vector<uint8_t> damageShade,normalShade;};
 // FUN_0049a3c0 angular tail: rolling scales with horizontal speed / maxabs bound
 // radius (+0x18a, initialized by 0x483270), not an invented angular velocity.

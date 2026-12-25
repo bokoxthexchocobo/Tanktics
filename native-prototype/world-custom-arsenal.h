@@ -139,17 +139,56 @@ inline void addShadedOctahedron(
     tri(1, 3, 2, midCol); tri(1, 4, 3, darkCol);tri(1, 5, 4, darkCol);tri(1, 2, 5, midCol);
 }
 
+// Compute a 16-bit fixed-point outward face normal (magnitude 32767) matching
+// NativeMeshShading's winding convention for runtime-added 3D faces.
+inline std::array<int16_t, 3> computeFaceNormal16(const PartMesh& mesh, const PartMeshFace& f) {
+    if (f.count < 3) {
+        return {0, 32767, 0};
+    }
+    const int i0 = f.indices[0], i1 = f.indices[1], i2 = f.indices[2];
+    const int vCount = static_cast<int>(mesh.vertices.size());
+    if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= vCount || i1 >= vCount || i2 >= vCount) {
+        return {0, 32767, 0};
+    }
+    const auto& v0 = mesh.vertices[size_t(i0)];
+    const auto& v1 = mesh.vertices[size_t(i1)];
+    const auto& v2 = mesh.vertices[size_t(i2)];
+    const double e1x = v1.x - v0.x, e1y = v1.y - v0.y, e1z = v1.z - v0.z;
+    const double e2x = v2.x - v0.x, e2y = v2.y - v0.y, e2z = v2.z - v0.z;
+    // Outward winding for addShadedBox / addShadedOctahedron is (v2 - v0) x (v1 - v0).
+    const double nx = e2y * e1z - e2z * e1y;
+    const double ny = e2z * e1x - e2x * e1z;
+    const double nz = e2x * e1y - e2y * e1x;
+    const double len = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (!std::isfinite(len) || len <= 1e-9) {
+        return {0, 32767, 0};
+    }
+    auto quantize = [&](double c) -> int16_t {
+        return static_cast<int16_t>(std::clamp(std::lround((c / len) * 32767.0), -32767L, 32767L));
+    };
+    return {quantize(nx), quantize(ny), quantize(nz)};
+}
+
 // Clone a base PartMesh, apply RGB-matched face recoloring, and attach
 // distinctive 3D Tanktics-style geometry for each Custom Arsenal gun or part.
+// Populates copy.customNormals so nativeLitPartMesh lights both the original
+// base faces and all newly appended 3D faces without tripping the 980-model check.
 inline int cloneAndStyleCustomPartMesh(
     PartMeshes& meshes,
     int sourceMeshIndex,
     int variant,
-    const std::vector<uint32_t>& palette) {
+    const std::vector<uint32_t>& palette,
+    const std::array<std::vector<std::array<int16_t, 3>>, 980>* nativeNormals = nullptr) {
     if (sourceMeshIndex < 0 || static_cast<size_t>(sourceMeshIndex) >= meshes.parts.size()) {
         return sourceMeshIndex;
     }
     PartMesh copy = meshes.parts[static_cast<size_t>(sourceMeshIndex)];
+    const size_t baseFaceCount = copy.faces.size();
+    if (copy.customNormals.empty() && nativeNormals &&
+        copy.model >= 0 && copy.model < 980 &&
+        (*nativeNormals)[size_t(copy.model)].size() == baseFaceCount) {
+        copy.customNormals = (*nativeNormals)[size_t(copy.model)];
+    }
     auto col = [&](int r, int g, int b) { return nearestPaletteColor(palette, r, g, b); };
     switch (variant) {
         case WeaponSheepapult:
@@ -184,6 +223,19 @@ inline int cloneAndStyleCustomPartMesh(
             break;
         default:
             break;
+    }
+    // Synthesize outward 16-bit normals for every newly added face so
+    // copy.customNormals.size() == copy.faces.size() holds as an invariant.
+    if (copy.faces.size() > baseFaceCount) {
+        if (copy.customNormals.size() != baseFaceCount) {
+            copy.customNormals.resize(baseFaceCount);
+            for (size_t i = 0; i < baseFaceCount; ++i) {
+                copy.customNormals[i] = computeFaceNormal16(copy, copy.faces[i]);
+            }
+        }
+        for (size_t i = baseFaceCount; i < copy.faces.size(); ++i) {
+            copy.customNormals.push_back(computeFaceNormal16(copy, copy.faces[i]));
+        }
     }
     const int nextIndex = static_cast<int>(meshes.parts.size());
     meshes.parts.push_back(std::move(copy));

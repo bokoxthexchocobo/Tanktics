@@ -21,9 +21,13 @@ const std::array<int,5120>& nativeLightingSine(){static const auto table=[](){st
 //402000: select each face command before the shared polygon rasterizer.
 //A mesh keeps its source face order, including when its flat colors are recolored.
 PartMesh nativeLitPartMesh(const NativeMeshShading& data,const PartMesh& mesh,const PartRotation& matrix,uint8_t mode=0,int shade=0,int ambient=16){
- if(mode>6||mesh.model<0||mesh.model>=980||data.normals[mesh.model].size()!=mesh.faces.size())throw std::runtime_error("Unbound native face lighting identity");
+ // Standard meshes must match the static 980-entry native normal catalog
+ // exactly. Runtime-augmented Custom Arsenal meshes carry their own
+ // per-face normal table in mesh.customNormals matching mesh.faces.size().
+ const bool hasCustomNormals=!mesh.customNormals.empty();
+ if(mode>6||(hasCustomNormals?mesh.customNormals.size()!=mesh.faces.size():(mesh.model<0||mesh.model>=980||data.normals[mesh.model].size()!=mesh.faces.size())))throw std::runtime_error("Unbound native face lighting identity");
  PartMesh out=mesh;const auto light=NativeMeshShading::localLight(matrix,data.light());
- for(size_t i=0;i<out.faces.size();i++){auto& face=out.faces[i];const uint8_t command=(face.flags&0x40)?(mesh.model>=676&&mesh.model<=678?uint8_t(face.color):uint8_t((unsigned(mode)<<5)+24)):NativeMeshShading::command(mode,data.normals[mesh.model][i],light,shade,ambient);face.shadeRow=uint8_t(1+(command&31));face.shadeBank=command>>5;}
+ for(size_t i=0;i<out.faces.size();i++){auto& face=out.faces[i];const auto& normal=hasCustomNormals?mesh.customNormals[i]:data.normals[mesh.model][i];const uint8_t command=(face.flags&0x40)?(mesh.model>=676&&mesh.model<=678?uint8_t(face.color):uint8_t((unsigned(mode)<<5)+24)):NativeMeshShading::command(mode,normal,light,shade,ambient);face.shadeRow=uint8_t(1+(command&31));face.shadeBank=command>>5;}
  return out;
 }
 PartMeshImage rasterNativePartMesh(const PartMeshes& meshes,const NativeMeshShading& data,const PartMesh& mesh,const PartRotation& matrix,uint8_t mode=0,int shade=0,int ambient=16,int maxExtent=256,double clipY=-std::numeric_limits<double>::infinity(),std::vector<int>* owners=nullptr,const std::array<int,4>* viewport=nullptr){
