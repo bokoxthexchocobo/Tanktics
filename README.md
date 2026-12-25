@@ -58,19 +58,19 @@
 Enabled by default and toggleable under **Options > New Stuff > Custom Arsenal** (also accessible from the pause menu).
 
 | Category | Item | Icon / Model | Effect |
-| --- | --- | --- | --- |
-| **Guns** | **Sheep-apult** | Golden-wood catapult cradle | Detaches the target tank's top component upward on hit so your magnet can steal it |
-| | **Tesla Arc Coil** | Tall electric-cyan spire & twin rings | Scrambles the target's steering/targeting and chains shock to up to 2 nearby enemy tanks |
-| | **Magnet Repulsor Cannon** | Flared magenta repulsor barrel | Pushes hit tanks backward with a strong horizontal knockback impulse |
-| | **Sticky Tar Lobber** | Dark purple pressurized tar drum | Applies a 150-tick movement and weapon slow debuff on hit |
-| **Tank Parts** | **Hover-Skirt Tracks** | Teal hover-skirt side pods | Amphibious and immune to quicksand sinking and quicksand damage |
-| | **Overdrive Twin-Turbine** | Dual bright-orange exhaust stacks | High power output (`+12`) to carry heavier weapons, at the cost of `+50%` damage taken while moving |
-| | **Reactive Shield Cap** | Angled cyan-blue armor cap | Absorbs the first heavy hit (`>= 15` damage) with a 200-tick recharge cooldown |
-| | **Scrap-Magnet Module** | Red & silver U-magnet prongs | Automatically pulls nearby loose parts and powerups toward the tank |
-| **Items** | **Part Duplicator Crate** | Spinning 3D golden/bronze crate | Restores the target tank's top part and spawns a fresh clone beside the tank |
-| | **Turbo Sheep Snack** | Spinning 3D lime & gold star prism | Boosts live player Part-o-matic factories and advances production |
-| | **EMP / Scramble Beacon** | Spinning 3D cyan crystal & ring | Stuns nearby **enemy** tanks within `10.0` units |
-| | **Emergency Air-Drop Repair Kit** | Spinning 3D emerald & white cross | Repairs all **friendly** tanks within `9.0` units at once |
+| --- | --- | :---: | --- |
+| **Guns** | **Sheep-apult** | <img src="docs/images/arsenal/weapon_sheepapult.png" width="72" alt="Sheep-apult"><br><sub>Golden-wood catapult cradle</sub> | Detaches the target tank's top component upward on hit so your magnet can steal it |
+| | **Tesla Arc Coil** | <img src="docs/images/arsenal/weapon_tesla_coil.png" width="72" alt="Tesla Arc Coil"><br><sub>Electric-cyan spire & rings</sub> | Scrambles the target's steering/targeting and chains shock to up to 2 nearby enemy tanks |
+| | **Magnet Repulsor Cannon** | <img src="docs/images/arsenal/weapon_repulsor.png" width="72" alt="Magnet Repulsor Cannon"><br><sub>Flared magenta barrel</sub> | Pushes hit tanks backward with a strong horizontal knockback impulse |
+| | **Sticky Tar Lobber** | <img src="docs/images/arsenal/weapon_tar_lobber.png" width="72" alt="Sticky Tar Lobber"><br><sub>Dark purple tar drum</sub> | Applies a 150-tick movement and weapon slow debuff on hit |
+| **Tank Parts** | **Hover-Skirt Tracks** | <img src="docs/images/arsenal/part_hover_skirt.png" width="56" alt="Hover-Skirt Tracks"><br><sub>Teal hover-skirt pods</sub> | Amphibious and immune to quicksand sinking and quicksand damage |
+| | **Overdrive Twin-Turbine** | <img src="docs/images/arsenal/part_overdrive.png" width="48" alt="Overdrive Twin-Turbine"><br><sub>Dual orange exhausts</sub> | High power output (`+12`) to carry heavier weapons, at the cost of `+50%` damage taken while moving |
+| | **Reactive Shield Cap** | <img src="docs/images/arsenal/part_reactive_shield.png" width="48" alt="Reactive Shield Cap"><br><sub>Cyan-blue armor cap</sub> | Absorbs the first heavy hit (`>= 15` damage) with a 200-tick recharge cooldown |
+| | **Scrap-Magnet Module** | <img src="docs/images/arsenal/part_scrap_magnet.png" width="48" alt="Scrap-Magnet Module"><br><sub>Red & silver U-magnet</sub> | Automatically pulls nearby loose parts and powerups toward the tank |
+| **Items** | **Part Duplicator Crate** | <img src="docs/images/arsenal/item_part_duplicator.png" width="42" alt="Part Duplicator Crate"><br><sub>Spinning golden crate</sub> | Restores the target tank's top part and spawns a fresh clone beside the tank |
+| | **Turbo Sheep Snack** | <img src="docs/images/arsenal/item_turbo_sheep_snack.png" width="42" alt="Turbo Sheep Snack"><br><sub>Spinning lime/gold prism</sub> | Boosts live player Part-o-matic factories and advances production |
+| | **EMP / Scramble Beacon** | <img src="docs/images/arsenal/item_emp_beacon.png" width="42" alt="EMP Beacon"><br><sub>Spinning cyan crystal</sub> | Stuns nearby **enemy** tanks within `10.0` units |
+| | **Emergency Air-Drop Repair Kit** | <img src="docs/images/arsenal/item_aoe_repair_kit.png" width="42" alt="AoE Repair Kit"><br><sub>Spinning emerald cross</sub> | Repairs all **friendly** tanks within `9.0` units at once |
 
 ---
 
