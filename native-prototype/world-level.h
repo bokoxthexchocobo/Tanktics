@@ -3789,15 +3789,16 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
      const uint64_t birth=(body>=0&&size_t(body)<level.components.pieces.size())?level.components.pieces[body].animationBirth:0;
      const int spriteIdx=frames[size_t(((level.powerupTicks>=birth?level.powerupTicks-birth:0)/2)%frames.size())];
      const auto& sprite=level.scene.sprites.at(spriteIdx);
+     // binding.screen and sc (screenClip) are both already in padded surface coordinates (+48, +36).
      const int x0=int(binding.screen[0])-sprite.width/2,y0=int(binding.screen[1])-(sprite.height+1)/2;
      for(int sy=0;sy<sprite.height;++sy){
-      const int dy=y0+sy;if(dy<sc.top||dy>=sc.bottom)continue;
-      const size_t dstRow=size_t(dy+36)*size_t(surface.pitch);
+      const int dy=y0+sy;if(dy<sc.top||dy>=sc.bottom||dy<0||dy>=surface.height)continue;
+      const size_t dstRow=size_t(dy)*size_t(surface.pitch);
       const size_t srcRow=size_t(sy)*size_t(sprite.width);
       for(int sx=0;sx<sprite.width;++sx){
-       const int dx=x0+sx;if(dx<sc.left||dx>=sc.right)continue;
+       const int dx=x0+sx;if(dx<sc.left||dx>=sc.right||dx<0||dx>=surface.pitch)continue;
        const size_t srcAt=srcRow+size_t(sx);
-       if(sprite.coverage[srcAt])(*pixels)[dstRow+size_t(dx+48)]=sprite.pixels[srcAt];
+       if(sprite.coverage[srcAt])(*pixels)[dstRow+size_t(dx)]=sprite.pixels[srcAt];
       }
      }
     }
