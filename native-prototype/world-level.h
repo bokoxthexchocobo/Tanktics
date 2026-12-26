@@ -3346,7 +3346,18 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
     const auto outside=[&](auto vertex){return geometry->vectors[vertex][1]<CoopCraneBubble::MeshRim;};
     if(std::any_of(face.indices.begin(),face.indices.begin()+face.count,outside))continue;
    }
-   NativePolygonFacePacket::PolygonCutPlan cuts;bool clipped=false;const bool owned=count<target.packets.size()&&count<target.records.size();if(owned&& (writes.empty()||writes.back().slot!=count))retained=target.packets[count];if(!withNativeGraphicPolygonFace(context,graphic,index,staged.vertices,[&](const auto& face){NativePolygonFacePacket::Plan prefix;if(!NativePolygonFacePacket::prepare(face,staged.vertices,retained,prefix,true))return false;if(!prefix.front){cuts.before=retained;cuts.front=false;cuts.prefix=prefix;return true;}for(unsigned corner=0;corner<face.count;corner++)clipped|=face.clipping&&staged.vertices[face.indices[corner]].below;if(clipped&&!appliedKnown){if(!resolveNativeGraphicNodeMatrix(context,graphic,applied))return false;appliedKnown=true;}return face.count==3?NativePolygonFacePacket::prepareTriangleCuts(face,staged.vertices,geometry->vectors,applied,context.rendererView->combined,plane,retained,cuts,&prefix):NativePolygonFacePacket::prepareQuadCuts(face,staged.vertices,geometry->vectors,applied,context.rendererView->combined,plane,retained,cuts,&prefix);},&staged))return unresolved("polygon face prefix/cuts");if(!cuts.front)continue;if(!owned)return unresolved("polygon face queue capacity");
+   NativePolygonFacePacket::PolygonCutPlan cuts;bool clipped=false;const bool owned=count<target.packets.size()&&count<target.records.size();if(owned&& (writes.empty()||writes.back().slot!=count))retained=target.packets[count];
+   const char* subReason="pf-meta";
+   if(!withNativeGraphicPolygonFace(context,graphic,index,staged.vertices,[&](const auto& face){
+    NativePolygonFacePacket::Plan prefix;
+    if(!NativePolygonFacePacket::prepare(face,staged.vertices,retained,prefix,true)){subReason="pf-prep";return false;}
+    if(!prefix.front){cuts.before=retained;cuts.front=false;cuts.prefix=prefix;return true;}
+    for(unsigned corner=0;corner<face.count;corner++)clipped|=face.clipping&&staged.vertices[face.indices[corner]].below;
+    if(clipped&&!appliedKnown){if(!resolveNativeGraphicNodeMatrix(context,graphic,applied)){subReason="pf-mat";return false;}appliedKnown=true;}
+    const bool cutOk=face.count==3?NativePolygonFacePacket::prepareTriangleCuts(face,staged.vertices,geometry->vectors,applied,context.rendererView->combined,plane,retained,cuts,&prefix):NativePolygonFacePacket::prepareQuadCuts(face,staged.vertices,geometry->vectors,applied,context.rendererView->combined,plane,retained,cuts,&prefix);
+    if(!cutOk)subReason=face.count==3?"pf-tri":"pf-quad";
+    return cutOk;
+   },&staged))return unresolved(subReason);if(!cuts.front)continue;if(!owned)return unresolved("polygon face queue capacity");
    const auto& prefix=cuts.prefix;if(prefix.normalUVReady&&!staged.applyNormalUV(prefix.normalUV))return unresolved("polygon normal UV ownership");raw[0]=std::min(raw[0],prefix.raw[0]);raw[1]=std::max(raw[1],prefix.raw[1]);raw[2]=std::min(raw[2],prefix.raw[2]);raw[3]=std::max(raw[3],prefix.raw[3]);for(const auto& write:cuts.writes){if(count>=target.packets.size()||count>=target.records.size())return unresolved("polygon cut queue capacity");writes.push_back({count,write});retained=write.face.packet;if(write.enqueue){++count;if(count<target.packets.size())retained=target.packets[count];}}if(!clipped&&count==target.packets.size()){last=true;break;}
   }
   std::array<int16_t,4> bounds{};const bool visible=last||NativePolygonFacePacket::bounds(raw,viewport,context.graphicView->word(0x1e),bounds);NativeCachedMarkerOverlay::Plan overlay;const bool marker=!last&&visible&&binding.code!=123;size_t overlaySlot=0;int32_t markerDepth=0;if(marker){if(!binding.screenKnown)return unresolved("polygon marker screen");if(!context.cachedOverlays||!context.cachedOverlays->catalog)return unresolved("polygon marker catalogue");if(binding.code>=123)return unresolved("polygon marker index");if(!count)return unresolved("polygon marker depth history");auto& overlays=context.drawQueues->queues[4];overlaySlot=queue==4?count:overlays.count;if(overlaySlot>=overlays.packets.size())return unresolved("polygon marker queue capacity");const auto lastQueued=std::find_if(writes.rbegin(),writes.rend(),[](const auto& write){return write.value.enqueue;});markerDepth=lastQueued!=writes.rend()?lastQueued->value.face.depth:target.records[count-1].depth;if(!NativeCachedMarkerOverlay::prepare(context.cachedOverlays->catalog->frames[binding.code],context.cachedOverlays->texture,queue==4?retained:overlays.packets[overlaySlot],viewport,binding.screen,bounds[2],bounds,context.graphicView->word(0x1e),overlay))return unresolved("polygon marker preparation");}
@@ -3586,7 +3597,13 @@ carrier.recalled=[this,player](){TANKTICS_CARRIER_LOCALS(player);translateNative
      if(!applyNativeGraphicNodeSpriteFrame(stage,graphic,primitive)||emitNativeCachedGraphicPacket(stage,graphic,viewport,false,{},packetOwner)==CachedPacketUnresolved)return fail("cached graphic packet",graphic);
     }
    }else{
-    if(!applyNativeGraphicPrefixColor(stage,graphic))return fail("polygon prefix color",graphic);if(!replica&&(!normalRedraw||(!paused&&metadata.chromeDrawnTick!=level.powerupTicks))&&!stepNativeGraphicChrome(stage,graphic))return fail("polygon chrome",graphic);if(!replica&&!updateNativeGraphicLiquidClip(stage,graphic))return fail("polygon liquid clip",graphic);const char* polygonFailure=nullptr;if(emitNativeGraphicPolygonPackets(stage,graphic,viewport,false,{},packetOwner,&polygonFailure)==PolygonPacketUnresolved)return fail(polygonFailure?polygonFailure:"polygon face packets",graphic);
+    if(!applyNativeGraphicPrefixColor(stage,graphic))return fail("polygon prefix color",graphic);if(!replica&&(!normalRedraw||(!paused&&metadata.chromeDrawnTick!=level.powerupTicks))&&!stepNativeGraphicChrome(stage,graphic))return fail("polygon chrome",graphic);if(!replica&&!updateNativeGraphicLiquidClip(stage,graphic))return fail("polygon liquid clip",graphic);const char* polygonFailure=nullptr;if(emitNativeGraphicPolygonPackets(stage,graphic,viewport,false,{},packetOwner,&polygonFailure)==PolygonPacketUnresolved){
+     if(normalRedraw){
+      std::cerr<<"Skipping unresolved live polygon graphic model="<<record.model<<" kind="<<int(record.kind)<<" owner="<<record.owner.slot<<" reason="<<(polygonFailure?polygonFailure:"unknown")<<"\n";
+      continue;
+     }
+     return fail(polygonFailure?polygonFailure:"polygon face packets",graphic);
+    }
    }
   }
   return true;
