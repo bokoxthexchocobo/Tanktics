@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.4">
-    <img src="https://img.shields.io/badge/Windows%20Release-v0.4-blue?style=for-the-badge" alt="Windows Release v0.4">
+  <a href="https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.4-hf1">
+    <img src="https://img.shields.io/badge/Windows%20Release-v0.4--hf1-blue?style=for-the-badge" alt="Windows Release v0.4-hf1">
   </a>
   <a href="https://github.com/MikuruSaori/Tanktics/releases/tag/release-v0.6.0">
     <img src="https://img.shields.io/badge/Android%20APK-v0.6.0-green?style=for-the-badge" alt="Android Release">
@@ -20,7 +20,7 @@
 
 ## Download & Play
 
-- **Windows (Self-Contained):** Download **[Tanktics-Windows-v0.4.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.4)**, extract the entire ZIP into a writable folder, and launch **`Tanktics.exe`**.
+- **Windows (Self-Contained):** Download **[Tanktics-Windows-v0.4-hf1.zip](https://github.com/bokoxthexchocobo/Tanktics/releases/tag/v0.4-hf1)**, extract the entire ZIP into a writable folder, and launch **`Tanktics.exe`**.
   - Includes the compiled Windows runtime, all 40 prepared levels, tank templates, enhanced H.264 `.mp4` intro/cutscene FMVs, full CD soundtrack (`track02.wav`–`track12.wav`), outcome audio, and high-score seed.
   - Requires **64-bit Windows 10 or 11**. No extra downloads or setup needed.
 - **Android:** Download **[Tanktics-To-Go.apk](https://github.com/MikuruSaori/Tanktics/releases/download/release-v0.6.0/Tanktics-To-Go.apk)** on your device and follow Android's installation prompts. Requires **Android 9+** and a 64-bit ARM device.
@@ -28,7 +28,7 @@
 
 ---
 
-## What's New in v0.4
+## What's New in v0.4-hf1
 
 - **Custom Arsenal Factory Bonus Drops & 3D Isometric Artwork:**
   - Every 3rd Part-o-matic production cycle on a player factory dispenses a random **Custom Arsenal** gun, tank part, or item onto the drop pad alongside normal production (when **Options > New Stuff > Custom Arsenal** is enabled).
@@ -39,12 +39,13 @@
   - **All-Tank Return Fire:** Idle armed tanks (both player and non-patrol enemy tanks) automatically retaliate when hit instead of sitting idle under fire.
   - **Smart Target Prioritization:** Automatic acquisition scores in-range enemy tanks to focus armed threats and wounded targets while keeping distance dominant.
   - **Multi-Attempt Anti-Stuck & Congestion Rerouting:** Smart Tanks can recover from stalled waypoints up to 3 times per route and automatically re-plan around persistent peer traffic jams instead of failing the route.
-- **Stability & Gameplay Fixes (`v0.3-hf1` – `v0.4`):**
+- **Stability & Gameplay Fixes (`v0.3-hf1` – `v0.4-hf1`):**
   - Fixed custom powerup sprite/artwork bounds (`array::at` and `Runtime powerup graphic constructor unavailable`), native item drop activation routing (`respondNativePowerupTank`), custom weapon firing batch/class routing (`76–79`), and Scrap-Magnet faction-ownership compatibility (`ModuleScrapMagnet`).
   - Fixed `Unbound native face lighting identity` when spawning Custom Arsenal 3D parts under native lighting, preserved Shield chrome compatibility on custom meshes, cached styled `PartMesh` instances, clamped `ItemPartDuplicator` map-edge spawn coordinates, fixed `WeaponTarLobber` full-tank slowing and `ModuleScrapMagnet` native-body safety, and wired `smartTanksEnabled` into the main loop.
   - Fixed Custom Arsenal 3D item rendering (`10–13`) in the live native world renderer (`renderNativeWorldObjectPixels`), aligning `custom.model` with `basePowerupArtworkSlot`, cloning/caching matching `PartMesh` models when falling back (`Invalid runtime body mesh`), and blitting the 10-frame spinning 3D item sprites directly.
   - Fixed **Part Duplicator Crate** (`ItemPartDuplicator`) skipping duplication on normal tanks whose top component is a Radar (`kind == 3`), selecting the topmost functional Weapon/Engine/Tracks part instead and adding sound + sidebar feedback.
   - Fixed Custom Arsenal item sprite screen-alignment (`+48, +36` double surface offset in `renderNativeWorldObjectPixels`) so all 4 custom items render centered on their true world/magnet pickup hitbox instead of requiring edge-only pickup.
+  - Fixed **Sheep-apult** (`WeaponSheepapult`) detaching a target tank's top component cleanly through `nativeComponentRemoval` and `publishNativeIndependentPhysicalViews` in native mode instead of leaving a stale parented actor link.
 
 <details>
 <summary>Previous Releases (v0.2 – v0.2-hf3)</summary>
@@ -104,7 +105,7 @@ See the **[build guide](docs/BUILD.md)** and **[project map](docs/PROJECT-MAP.md
 Once your original game files (`game/data/tankdata.bin`, `game/data/hstable`, `game/tanktics.exe`) and media pack are in place, you can install local build dependencies, compile, run self-tests, and package a Windows build with:
 
 ```powershell
-.\scripts\build-release.ps1 -Version 0.4 -InstallDeps
+.\scripts\build-release.ps1 -Version 0.4-hf1 -InstallDeps
 ```
 
 | Platform | Source |

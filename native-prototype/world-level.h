@@ -11013,7 +11013,15 @@ sounds.push_back(enabled);}}
    const int wv=c.pieces[shot.emitterPiece].variant;
    if(wv==CustomArsenal::WeaponSheepapult&&part.group>=0&&size_t(part.group)<c.stacks.size()&&c.stacks[part.group].size()>1){
     const int top=c.stacks[part.group].back();
-    if(c.detachTop(top))physics.launch(top,{0,0.35,0});
+    if(nativeComponentRemoval){
+     if(nativeComponentRemoval(top)&&c.detachTop(top)&&nativeResources){
+      preparePlayableIndependentBodyPose(actorOwners.body(top),false);
+      writeNativeBodyVelocity(top,SourceCombat::fixedPoint({0,0.35,0}));
+      publishNativeIndependentPhysicalViews(actorOwners.body(top));
+     }
+    }else if(c.detachTop(top)){
+     physics.launch(top,{0,0.35,0});
+    }
    }else if(wv==CustomArsenal::WeaponTeslaCoil){
     requestTankRecovery(part.group,90);
     const auto hitPos=physics.position(target);int chained=0;
