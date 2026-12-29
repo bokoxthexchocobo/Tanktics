@@ -1,5 +1,6 @@
 #pragma once
 #include "world-native-number.h"
+#include "world-custom-arsenal.h"
 // 43f570/43f710/43f8b0: world context is independent of raster picking and
 // magnet eligibility. Candidates retain their adapter/source identity.
 struct BodyTargetCandidate {
@@ -47,7 +48,8 @@ struct HoverNames {
  std::array<std::vector<std::string>,5> banks;
  std::string at(int bank,int index)const{return bank>=0&&bank<5&&index>=0&&index<int(banks[bank].size())?banks[bank][index]:std::string{};}
  std::string common(int index)const{return at(4,index);}
- std::string component(int kind,int variant,int player)const{
+ std::string component(int kind,int variant,int player,bool isCustomPart=false)const{
+  if(const char* desc=CustomArsenal::hoverDescription(0,kind,variant,isCustomPart);desc&&*desc)return desc;
   if(kind==3)return common(variant==player?6:7);
   if(kind==1)return variant>=0&&variant<12?common(8+variant%3):variant==12?common(36):std::string{};
   if(kind==0){static constexpr int labels[]={0,1,3,4,0,1,2,3,4,0,1,2,3,4,5,0,1,2,3,4,5,0,3,4,5};return variant>=0&&variant<25?common(labels[variant]):std::string{};}
@@ -59,7 +61,10 @@ struct HoverNames {
  std::string object(int type,int subtype,int state=0)const{
   if(type==9)return resource(subtype,state==4?32767:state==2?54:0);
   if(type>=13&&type<=16)return common(30);if(type==17)return common(32);if(type>=30&&type<=33)return common(31);if(type==28)return common(44);if(type>=34&&type<=37)return common(45);
-  if(type==20){static constexpr int labels[]={23,17,26,19,24,21,-1,25,22,18,27,20};return subtype>=0&&subtype<12?common(labels[subtype]):std::string{};}return {};
+  if(type==20){
+   if(const char* desc=CustomArsenal::hoverDescription(20,-1,subtype,true);desc&&*desc)return desc;
+   static constexpr int labels[]={23,17,26,19,24,21,-1,25,22,18,27,20};return subtype>=0&&subtype<12?common(labels[subtype]):std::string{};
+  }return {};
  }
 };
 HoverNames decodeHoverNames(const std::vector<uint8_t>& b){

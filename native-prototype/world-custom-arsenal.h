@@ -22,11 +22,11 @@ inline constexpr int EngineOverdrive      = 12; // kind == 1 (index 12 in 14-ent
 inline constexpr int EngineReactiveShield = 13; // kind == 1 (index 13 in 14-entry DriveData::engines)
 inline constexpr int ModuleScrapMagnet    = 14; // kind == 1 (auxiliary scrap-magnet module; kind==3 is reserved for faction owner 0..3)
 
-// Custom Powerup Item subtypes (entityType == 20, subtypes 10..13; original subtypes 0..9).
-inline constexpr int ItemPartDuplicator   = 10;
-inline constexpr int ItemTurboSheepSnack  = 11;
-inline constexpr int ItemEmpBeacon        = 12;
-inline constexpr int ItemAoeRepairKit     = 13;
+// Custom Powerup Item subtypes (entityType == 20, subtypes 12..15; original subtypes occupy 0..11).
+inline constexpr int ItemPartDuplicator   = 12;
+inline constexpr int ItemTurboSheepSnack  = 13;
+inline constexpr int ItemEmpBeacon        = 14;
+inline constexpr int ItemAoeRepairKit     = 15;
 
 inline bool isCustomWeapon(int variant) {
     return variant >= WeaponSheepapult && variant <= WeaponTarLobber;
@@ -36,7 +36,11 @@ inline bool isCustomItem(int subtype) {
     return subtype >= ItemPartDuplicator && subtype <= ItemAoeRepairKit;
 }
 
-// Map Custom Arsenal powerup subtypes (10..13) to clean, non-corrupted base
+inline int customItemSlot(int subtype) {
+    return isCustomItem(subtype) ? (subtype - ItemPartDuplicator) : -1;
+}
+
+// Map Custom Arsenal powerup subtypes (12..15) to clean, non-corrupted base
 // powerup artwork slots (0=Gear, 4=Bolt, 8=Star, 5=Cross) instead of unused
 // placeholder slices 10..11 in shared-powerup-art.bin.
 inline int basePowerupArtworkSlot(int subtype) {
@@ -49,10 +53,50 @@ inline int basePowerupArtworkSlot(int subtype) {
     }
 }
 
-// Per-piece runtime state for custom part cooldowns and tar slow debuffs.
+// HUD description shown above the clock when the bird with the magnet hovers over a Custom Arsenal drop.
+inline const char* hoverDescription(int entityType, int kind, int variant, bool isCustomPart = false) {
+    if (entityType == 20) {
+        switch (variant) {
+            case ItemPartDuplicator:  return "PART DUPLICATOR (CLONES PART)";
+            case ItemTurboSheepSnack: return "TURBO SNACK (BOOSTS PARTO)";
+            case ItemEmpBeacon:       return "EMP BEACON (STUNS ENEMIES)";
+            case ItemAoeRepairKit:    return "AIR-DROP REPAIR (HEALS ALLIES)";
+            default:                  return "";
+        }
+    }
+    if (entityType == 0) {
+        if (kind == 2) {
+            switch (variant) {
+                case WeaponSheepapult:     return "SHEEP-APULT (DETACHES PART)";
+                case WeaponTeslaCoil:      return "TESLA ARC COIL (CHAIN SHOCK)";
+                case WeaponRepulsorCannon: return "REPULSOR CANNON (KNOCKBACK)";
+                case WeaponTarLobber:      return "STICKY TAR LOBBER (SLOWS)";
+                default:                   return "";
+            }
+        }
+        if (kind == 0 && variant == TrackHoverSkirt && isCustomPart) {
+            return "HOVER-SKIRT (AMPHIBIOUS)";
+        }
+        if (kind == 1) {
+            if (variant == EngineOverdrive && isCustomPart) {
+                return "OVERDRIVE TURBINE (+12 POWER)";
+            }
+            if (variant == EngineReactiveShield) {
+                return "REACTIVE SHIELD (BLOCKS HIT)";
+            }
+            if (variant == ModuleScrapMagnet) {
+                return "SCRAP-MAGNET (PULLS ITEMS)";
+            }
+        }
+    }
+    return "";
+}
+
+// Per-piece runtime state for custom part cooldowns, tar slow debuffs, and custom-drop provenance.
 struct PieceExtension {
-    int reactiveCooldown = 0; // Ticks remaining until Reactive Shield Cap recharges
-    int tarSlowTicks = 0;     // Ticks remaining for Sticky Tar slow debuff
+    int reactiveCooldown = 0;  // Ticks remaining until Reactive Shield Cap recharges
+    int tarSlowTicks = 0;      // Ticks remaining for Sticky Tar slow debuff
+    bool isCustomPart = false; // True for Custom Arsenal drops (disambiguates Track 24 / Engine 12 from Future templates)
 };
 
 // Find the nearest non-transparent color index (1..255) in an RGBA32 palette.
@@ -297,21 +341,27 @@ inline void buildCustomPowerup3DSprites(
     }
 }
 
-// Map custom weapon variants to an existing base projectile recipe so they
-// reuse the engine's projectile pool, physics, and rendering cleanly.
-inline int baseWeaponTemplateFor(int customWeapon) {
+// Map custom weapon variants to an era-compatible base projectile recipe whose
+// projectile model, muzzle transient, and native dispatch callback are loaded in
+// the active scenario's enabledModelBanks (0=Stone Age, 1=Medieval, 2=Industrial, 3=Future).
+inline int baseWeaponTemplateFor(int customWeapon, int era = 0) {
     switch (customWeapon) {
-        case WeaponSheepapult:     return 2;  // Arcing catapult lob
-        case WeaponTeslaCoil:      return 64; // Energy discharge bolt
-        case WeaponRepulsorCannon: return 16; // Kinetic cannon pulse
-        case WeaponTarLobber:      return 3;  // Lobbed viscous splash
-        default:                   return -1;
+        case WeaponSheepapult:
+            return era == 1 ? 22 : era == 2 ? 38 : era == 3 ? 51 : 2;  // Arcing ballistic/blast lob
+        case WeaponTeslaCoil:
+            return 64;                                                  // Shared-bank energy discharge bolt
+        case WeaponRepulsorCannon:
+            return era == 2 ? 37 : era == 3 ? 54 : 16;                  // Kinetic cannon pulse
+        case WeaponTarLobber:
+            return era == 1 ? 18 : era == 2 ? 39 : era == 3 ? 50 : 3;   // Viscous heavy splash
+        default:
+            return -1;
     }
 }
 
 // Compute extra engine power bonus from custom parts in a tank stack.
 template <typename ComponentsT>
-inline int extraEnginePower(const ComponentsT& c, int group) {
+inline int extraEnginePower(const ComponentsT& c, int group, const std::vector<PieceExtension>* ext = nullptr) {
     if (group < 0 || static_cast<size_t>(group) >= c.stacks.size()) {
         return 0;
     }
@@ -321,7 +371,8 @@ inline int extraEnginePower(const ComponentsT& c, int group) {
             continue;
         }
         const auto& p = c.pieces[static_cast<size_t>(id)];
-        if (p.active && p.kind == 1 && p.variant == EngineOverdrive) {
+        const bool allowed = !ext || (static_cast<size_t>(id) < ext->size() && (*ext)[static_cast<size_t>(id)].isCustomPart);
+        if (allowed && p.active && p.kind == 1 && p.variant == EngineOverdrive) {
             bonus += 6;
         }
     }
@@ -330,7 +381,7 @@ inline int extraEnginePower(const ComponentsT& c, int group) {
 
 // Check if a tank stack has Hover-Skirt Tracks (amphibious / quicksand-immune).
 template <typename ComponentsT>
-inline bool hasHoverSkirt(const ComponentsT& c, int group) {
+inline bool hasHoverSkirt(const ComponentsT& c, int group, const std::vector<PieceExtension>* ext = nullptr) {
     if (group < 0 || static_cast<size_t>(group) >= c.stacks.size()) {
         return false;
     }
@@ -339,7 +390,8 @@ inline bool hasHoverSkirt(const ComponentsT& c, int group) {
             continue;
         }
         const auto& p = c.pieces[static_cast<size_t>(id)];
-        if (p.active && p.kind == 0 && p.variant == TrackHoverSkirt) {
+        const bool allowed = !ext || (static_cast<size_t>(id) < ext->size() && (*ext)[static_cast<size_t>(id)].isCustomPart);
+        if (allowed && p.active && p.kind == 0 && p.variant == TrackHoverSkirt) {
             return true;
         }
     }
@@ -348,7 +400,7 @@ inline bool hasHoverSkirt(const ComponentsT& c, int group) {
 
 // Check if a tank stack has an Overdrive Twin-Turbine Engine.
 template <typename ComponentsT>
-inline bool hasOverdriveEngine(const ComponentsT& c, int group) {
+inline bool hasOverdriveEngine(const ComponentsT& c, int group, const std::vector<PieceExtension>* ext = nullptr) {
     if (group < 0 || static_cast<size_t>(group) >= c.stacks.size()) {
         return false;
     }
@@ -357,7 +409,8 @@ inline bool hasOverdriveEngine(const ComponentsT& c, int group) {
             continue;
         }
         const auto& p = c.pieces[static_cast<size_t>(id)];
-        if (p.active && p.kind == 1 && p.variant == EngineOverdrive) {
+        const bool allowed = !ext || (static_cast<size_t>(id) < ext->size() && (*ext)[static_cast<size_t>(id)].isCustomPart);
+        if (allowed && p.active && p.kind == 1 && p.variant == EngineOverdrive) {
             return true;
         }
     }

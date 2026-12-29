@@ -2528,6 +2528,7 @@ std::function<bool(WorldActorLedger::Handle,bool)> sourcePlayableQuicksandContac
   const auto refuse=[&](const char* why){sim.nativeLiquidMaterialFailureDetail=std::string("quicksand/")+why+" actor="+std::to_string(actor.slot)+" preflight="+std::to_string(preflight);return false;};
   if(lifetime.expired()||!sim.nativeResources||lifetime.lock()!=sim.nativeResources->clockLifetime||sim.paused||!sim.actors.valid(actor)||sim.actors.slots[actor.slot].nativeClass!=2)return refuse("owner");
   const int group=sim.actorOwners.wrapperForActor(actor);const auto* root=sim.nativeTankContactPose(group);if(!root||!sim.nativeTankCommonOwned(*sim.nativeResources,actor)||group<0||group>=int(sim.tanks.size())||!sim.tanks[group].attachment.ownerReady())return refuse("tank-owner");
+  if(sim.customArsenalEnabled&&CustomArsenal::hasHoverSkirt(sim.level.components,group,&sim.customPieceState))return true;
   const int owner=sim.tanks[group].attachment.owner;const int pool=sim.physics.world.liquidRegion(root->pose.world[3]/65536.0,root->pose.world[11]/65536.0);if(pool<0)return refuse("pool");
   const auto& members=sim.level.components.stacks[group];const int first=members.empty()?-1:members.front();const bool tracks=first>=0&&sim.level.components.pieces[first].kind==0;WorldActorLedger::Handle child;std::array<int32_t,3> velocity{};const bool stopMotors=std::none_of(members.begin(),members.end(),[&](int body){return sim.level.components.pieces[body].kind==2;});
   const auto removal=sourcePlayableRetirementServices(controller);

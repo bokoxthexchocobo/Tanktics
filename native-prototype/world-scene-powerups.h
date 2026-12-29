@@ -1,18 +1,20 @@
 #pragma once
+#include "world-custom-arsenal.h"
 struct PowerupArtwork {
  struct Program {int sequence=0,first=0,count=0,ticks=0,base=0;bool loop=false;};
  std::array<Program,12> programs{};Scenery art;
  int imageFrame(int subtype,int image)const{
-  // Map Custom Arsenal powerup subtypes (10..13) onto clean 0..9 artwork slots.
-  const int index=(subtype>=10&&subtype<=13)?(subtype==10?0:subtype==11?4:subtype==12?8:5):subtype;
+  // Map Custom Arsenal powerup subtypes (12..15) onto clean 0..9 artwork slots,
+  // preserving original powerups 0..11 (including 10=Demotion and 11=Cure-All).
+  const int index=CustomArsenal::isCustomItem(subtype)?CustomArsenal::basePowerupArtworkSlot(subtype):subtype;
   if(index<0||index>=12)return -1;
   const auto& p=programs[index];
   return image>=p.first&&image<p.first+p.count?p.base+image-p.first:-1;
  }
  int frame(int subtype,uint64_t elapsed)const{
-  // Map Custom Arsenal powerup subtypes (10..13) onto clean 0..9 artwork slots
+  // Map Custom Arsenal powerup subtypes (12..15) onto clean 0..9 artwork slots
   // and guard std::array<Program,12> bounds.
-  const int index=(subtype>=10&&subtype<=13)?(subtype==10?0:subtype==11?4:subtype==12?8:5):subtype;
+  const int index=CustomArsenal::isCustomItem(subtype)?CustomArsenal::basePowerupArtworkSlot(subtype):subtype;
   if(index<0||index>=12)return 0;
   const auto& p=programs[index];
   if(p.ticks<=0||p.count<=0)return p.base;
